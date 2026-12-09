@@ -1,0 +1,19 @@
+[package]
+name = "trnbot"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+chrono = "0.4.45"
+moelle_a = { git = "https://github.com/cet-t/moelle_a", rev = "f4bc5c6", features = [
+  "sfc",
+] }
+poise = "0.7.1"
+seren = { git = "https://github.com/cet-t/seren", version = "0.1.0" }
+seren-ex = { git = "https://github.com/cet-t/seren-ex", version = "1.0.0-pre.1" }
+serenity = "0.12.5"
+tokio = { version = "1.54.1", features = ["full"] }
+discord-archiver = { path = "../discord-archiver" }
+zip = "9.9.0"
+walkdir = "3.1.0"
