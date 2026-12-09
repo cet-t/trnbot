@@ -1,4 +1,4 @@
-use std::{path::Path, time::Duration};
+use std::{ffi::OsStr, path::Path, time::Duration};
 
 use chrono::Local;
 use discord_archiver::{
@@ -14,6 +14,8 @@ use serenity::{
 use tokio::fs::File;
 
 use crate::zipper;
+
+const LOG_DIR: &str = "logs";
 
 fn archive_options(id: ChannelId) -> ArchiveOptions {
     let now = Local::now();
@@ -32,63 +34,79 @@ fn archive_options(id: ChannelId) -> ArchiveOptions {
     }
 }
 
+async fn notify(ctx: &Context<'_>, dst_file: &Path) -> anyhow::Result<()> {
+    let file = {
+        let f = File::open(dst_file).await?;
+        CreateAttachment::file(&f, dst_file.to_string_lossy()).await?
+    };
+
+    let guild_id = ctx.guild_id().unwrap_or_default().get();
+    let channel_id = ctx.channel_id().get();
+    let msg = CreateMessage::default()
+        .content(format!(
+            "https://discord.com/channels/{guild_id}/{channel_id}"
+        ))
+        .embed(CreateEmbed::default())
+        .add_file(file);
+
+    ctx.author().direct_message(ctx.http(), msg).await?;
+
+    Ok(())
+}
+
 #[poise::command(slash_command)]
 pub async fn archive(ctx: Context<'_>, channel_id: Option<ChannelId>) -> anyhow::Result<()> {
     let channel_id = channel_id.unwrap_or(ctx.channel_id());
 
-    let make_embed = |msg: &str| {
-        CreateEmbed::new()
-            .title("")
-            .description("")
-            .field("対象", channel_id.mention().to_string(), false)
-            .field("ステータス", msg, false)
+    let make_msg = |msg: &str| {
+        reply!("")
+            .embed(
+                CreateEmbed::new()
+                    .title("")
+                    .description("")
+                    .field("対象", channel_id.mention().to_string(), false)
+                    .field("ステータス", msg, false),
+            )
+            .ephemeral(true)
     };
 
-    let msg = ctx
-        .send(reply!("").embed(make_embed("🔁 保存中…")).ephemeral(true))
-        .await?;
+    let msg = ctx.send(make_msg("🔁 保存中…")).await?;
 
     ctx.defer_ephemeral().await?;
 
     let archiver = Archiver::from_context(ctx.serenity_context())?;
-    let result = archiver
+    let Ok(result) = archiver
         .archive_channel_with_options(
             channel_id.to_string(),
-            "./logs",
+            format!("./{LOG_DIR}"),
             &archive_options(channel_id),
         )
-        .await?;
+        .await
+    else {
+        msg.edit(ctx, make_msg("🚫 保存失敗！履歴どっかいった！"))
+            .await?;
+        return Ok(());
+    };
 
     let src_dir = result.html_path.parent().unwrap();
 
-    let dst_path = format!(
-        "./logs/{}.zip",
-        src_dir.file_name().and_then(|s| s.to_str()).unwrap()
-    );
+    let Some(dst_name) = src_dir.file_name().and_then(OsStr::to_str) else {
+        msg.edit(ctx, make_msg("🚫 保存失敗！保存先わけわかめ！"))
+            .await?;
+        return Ok(());
+    };
+    let dst_path = format!("./{LOG_DIR}/{dst_name}.zip");
     let dst_file = Path::new(&dst_path);
 
-    zipper::zip_directory(src_dir, dst_file)?;
+    if zipper::zip_directory(src_dir, dst_file).is_err() {
+        msg.edit(ctx, make_msg("🚫 保存失敗！ZIP圧縮ミス！"))
+            .await?;
+        return Ok(());
+    }
 
-    ctx.author()
-        .direct_message(
-            ctx.http(),
-            CreateMessage::default()
-                .content(ctx.guild_id().unwrap().name(ctx.cache()).unwrap())
-                .add_file(
-                    CreateAttachment::file(
-                        &File::open(dst_file).await?,
-                        dst_file.to_string_lossy(),
-                    )
-                    .await?,
-                ),
-        )
-        .await?;
+    notify(&ctx, dst_file).await?;
 
-    msg.edit(
-        ctx,
-        reply!("").embed(make_embed("✅ 保存完了")).ephemeral(true),
-    )
-    .await?;
+    msg.edit(ctx, make_msg("✅ 保存完了")).await?;
 
     Ok(())
 }
