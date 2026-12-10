@@ -18,3 +18,9 @@ discord-archiver = { path = "../discord-archiver" }
 zip = "9.9.0"
 walkdir = "3.1.0"
 dotenvy = "0.15.7"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true
+opt-level = "z"
