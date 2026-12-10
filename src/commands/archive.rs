@@ -2,7 +2,7 @@ use std::{
     ffi::OsStr,
     fs,
     path::{Path, PathBuf},
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 use chrono::Local;
@@ -10,7 +10,8 @@ use discord_archiver::{
     ArchiveImageMode, ArchiveOptions, Archiver, CollectOptions, DEFAULT_MAX_INLINE_BYTES,
     RenderArchiveHtmlOptions,
 };
-use seren_ex::{Context, reply};
+use poise::CreateReply;
+use seren_ex::{Context, reply, toolkit::Bool};
 use serenity::{
     builder::{CreateAttachment, CreateEmbed, CreateMessage},
     model::{Colour, id::ChannelId},
@@ -22,6 +23,14 @@ use crate::zipper;
 
 const LOG_DIR: &str = "logs";
 
+mod colours {
+    use serenity::model::{Colour, colour::colours::branding::GREEN};
+
+    pub const SUCCESS: Colour = GREEN;
+    pub const WORKING: Colour = Colour::BLUE;
+    pub const FAILURE: Colour = Colour::RED;
+}
+
 #[poise::command(
     slash_command,
     name_localized("ja", "履歴を保存"),
@@ -29,14 +38,26 @@ const LOG_DIR: &str = "logs";
 )]
 pub async fn archive(
     ctx: Context<'_>,
-    #[rename = "保存したいチャンネル"]
-    #[description = "カテゴリはだめ…"]
+    #[name_localized("ja", "保存するチャンネル")]
+    #[description_localized(
+        "ja",
+        "保存するチャンネル、テキストチャットのみ対応/既定値: コマンドを実行したチャンネル"
+    )]
     channel_id: Option<ChannelId>,
+    #[name_localized("ja", "動画ファイルをダウンロード")]
+    #[description_localized(
+        "ja",
+        "動画ファイルをダウンロードするか、容量を超過する場合はいいえ/規定値: はい"
+    )]
+    download_video: Option<Bool>,
 ) -> anyhow::Result<()> {
+    let timer = Instant::now();
+
     let channel_id = channel_id.unwrap_or(ctx.channel_id());
+    let download_video = download_video.unwrap_or(Bool::True);
 
     let make_msg = |msg: &str, col: Colour| {
-        reply!("")
+        CreateReply::default()
             .embed(
                 CreateEmbed::new()
                     .title("")
@@ -48,7 +69,7 @@ pub async fn archive(
             .ephemeral(true)
     };
 
-    let msg = ctx.send(make_msg("🔁 保存中…", Colour::BLUE)).await?;
+    let msg = ctx.send(make_msg("🔁 保存中…", colours::WORKING)).await?;
 
     ctx.defer_ephemeral().await?;
 
@@ -57,20 +78,20 @@ pub async fn archive(
         .archive_channel_with_options(
             channel_id.to_string(),
             format!("./{LOG_DIR}"),
-            &archive_options(channel_id),
+            &archive_options(channel_id, download_video),
         )
         .await
     else {
         msg.edit(
             ctx,
-            make_msg("🚫 保存失敗！履歴どっかいった！", Colour::RED),
+            make_msg("🚫 保存失敗！履歴どっかいった！", colours::FAILURE),
         )
         .await?;
         return Ok(());
     };
 
     let Some(src_dir) = result.html_path.parent() else {
-        msg.edit(ctx, make_msg("🚫 保存失敗！なんで？", Colour::RED))
+        msg.edit(ctx, make_msg("🚫 保存失敗！なんで？", colours::FAILURE))
             .await?;
         return Ok(());
     };
@@ -78,24 +99,39 @@ pub async fn archive(
     let Some(dst_name) = src_dir.file_name().and_then(OsStr::to_str) else {
         msg.edit(
             ctx,
-            make_msg("🚫 保存失敗！保存先わけわかめ！", Colour::RED),
+            make_msg("🚫 保存失敗！保存先わからん！", colours::FAILURE),
         )
         .await?;
         return Ok(());
     };
+
     let dst_path = format!("./{LOG_DIR}/{dst_name}.zip");
     let dst_file = Path::new(&dst_path);
 
     if zipper::zip_directory(src_dir, dst_file).is_err() {
-        msg.edit(ctx, make_msg("🚫 保存失敗！ZIP圧縮ミス！", Colour::RED))
-            .await?;
+        msg.edit(
+            ctx,
+            make_msg("🚫 保存失敗！ZIP圧縮ミス！", colours::FAILURE),
+        )
+        .await?;
         return Ok(());
     }
 
-    notify(&ctx, dst_file).await?;
-
-    msg.edit(ctx, make_msg("✅ 保存完了", Colour::new(0xffffff)))
+    if send_dm(&ctx, dst_file).await.is_err() {
+        msg.edit(
+            ctx,
+            make_msg("🚫 送信失敗！ファイルおっきすぎ！", colours::FAILURE),
+        )
         .await?;
+        return Ok(());
+    }
+
+    let elapsed = timer.elapsed().as_secs();
+    msg.edit(
+        ctx,
+        make_msg(&format!("✅ 保存完了 ({elapsed} 秒)"), colours::SUCCESS),
+    )
+    .await?;
 
     Ok(())
 }
@@ -119,7 +155,7 @@ pub async fn cleanup(ctx: Context<'_>) -> anyhow::Result<()> {
     Ok(())
 }
 
-fn archive_options(id: ChannelId) -> ArchiveOptions {
+fn archive_options(id: ChannelId, download_video: impl Into<bool>) -> ArchiveOptions {
     let now = Local::now();
 
     ArchiveOptions {
@@ -127,6 +163,7 @@ fn archive_options(id: ChannelId) -> ArchiveOptions {
             folder_name: Some(format!("{id}_{}", now.format("%Y%m%d%H%M%S"))),
             resolve_member_nicknames: true,
             download_assets: true,
+            download_videos: download_video.into(), // 容量超過防止でダウンロードしない
             asset_timeout: Duration::ZERO,
         },
         html: RenderArchiveHtmlOptions {
@@ -136,7 +173,7 @@ fn archive_options(id: ChannelId) -> ArchiveOptions {
     }
 }
 
-async fn notify(ctx: &Context<'_>, dst_file: &Path) -> anyhow::Result<()> {
+async fn send_dm(ctx: &Context<'_>, dst_file: &Path) -> anyhow::Result<()> {
     let file = {
         let f = File::open(dst_file).await?;
         CreateAttachment::file(&f, dst_file.to_string_lossy()).await?
