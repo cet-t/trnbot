@@ -2313,6 +2313,7 @@ dependencies = [
  "anyhow",
  "chrono",
  "discord-archiver",
+ "dotenvy",
  "moelle_a 0.1.1",
  "poise 0.7.1",
  "seren",

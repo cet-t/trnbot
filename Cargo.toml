@@ -17,3 +17,4 @@ tokio = { version = "1.54.1", features = ["full"] }
 discord-archiver = { path = "../discord-archiver" }
 zip = "9.9.0"
 walkdir = "3.1.0"
+dotenvy = "0.15.7"

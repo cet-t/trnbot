@@ -1,4 +1,9 @@
-use std::{ffi::OsStr, path::Path, time::Duration};
+use std::{
+    ffi::OsStr,
+    fs,
+    path::{Path, PathBuf},
+    time::Duration,
+};
 
 use chrono::Local;
 use discord_archiver::{
@@ -46,7 +51,6 @@ async fn notify(ctx: &Context<'_>, dst_file: &Path) -> anyhow::Result<()> {
         .content(format!(
             "https://discord.com/channels/{guild_id}/{channel_id}"
         ))
-        .embed(CreateEmbed::default())
         .add_file(file);
 
     ctx.author().direct_message(ctx.http(), msg).await?;
@@ -88,7 +92,10 @@ pub async fn archive(ctx: Context<'_>, channel_id: Option<ChannelId>) -> anyhow:
         return Ok(());
     };
 
-    let src_dir = result.html_path.parent().unwrap();
+    let Some(src_dir) = result.html_path.parent() else {
+        msg.edit(ctx, make_msg("🚫 保存失敗！なんで？")).await?;
+        return Ok(());
+    };
 
     let Some(dst_name) = src_dir.file_name().and_then(OsStr::to_str) else {
         msg.edit(ctx, make_msg("🚫 保存失敗！保存先わけわかめ！"))
@@ -107,6 +114,27 @@ pub async fn archive(ctx: Context<'_>, channel_id: Option<ChannelId>) -> anyhow:
     notify(&ctx, dst_file).await?;
 
     msg.edit(ctx, make_msg("✅ 保存完了")).await?;
+
+    Ok(())
+}
+
+#[poise::command(slash_command, owners_only)]
+pub async fn cleanup(ctx: Context<'_>) -> anyhow::Result<()> {
+    let dir = PathBuf::from(LOG_DIR);
+    fs::read_dir(dir)?
+        .filter_map(Result::ok)
+        .map(|e| e.path())
+        .try_for_each(|path| {
+            if path.is_dir() {
+                fs::remove_dir_all(path)?;
+            } else if path.is_file() {
+                fs::remove_file(path)?;
+            }
+
+            anyhow::Ok(())
+        })?;
+
+    ctx.send(reply!("cleanup").ephemeral(true)).await?;
 
     Ok(())
 }

@@ -1,6 +1,6 @@
 use serenity::{
     model::{channel::Message, id::UserId},
-    prelude::{Context, Mentionable},
+    prelude::Context,
 };
 
 pub const BOT_ID: UserId = UserId::new(923424919172313089);

@@ -1,5 +1,7 @@
-use seren_ex::{CommandRegistration, CommonCommands, FrameworkConfig, SetupOptions, StartOptions};
-use serenity::prelude::GatewayIntents;
+use seren_ex::{
+    CommandRegistration, CommonCommands, FrameworkConfig, SetupOptions, StartOptions, token,
+};
+use serenity::{model::id::UserId, prelude::GatewayIntents};
 
 use crate::handlers::event_handler;
 
@@ -20,6 +22,16 @@ async fn main() -> anyhow::Result<()> {
                 commands: commands::commands(),
                 event_handler: |_fw, evt| {
                     Box::pin(async move { event_handler(_fw.serenity_context, evt).await })
+                },
+                owners: {
+                    dotenvy::dotenv()?;
+                    let ids: Vec<_> = token!("OWNERS")?
+                        .split(',')
+                        .map(|s| s.parse::<UserId>())
+                        .filter_map(Result::ok)
+                        .collect();
+
+                    ids.into_iter().collect()
                 },
 
                 ..Default::default()
