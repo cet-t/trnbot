@@ -11,6 +11,6 @@ pub const fn is_me(id: UserId) -> bool {
 }
 
 pub fn mentioned(msg: &Message, ctx: &Context) -> bool {
-    let m = "@神地#7879";
+    let m = "@とろんぼっと#7879";
     msg.content_safe(ctx).trim().contains(m)
 }

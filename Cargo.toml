@@ -18,6 +18,17 @@ discord-archiver = { path = "../discord-archiver" }
 zip = "9.9.0"
 walkdir = "3.1.0"
 dotenvy = "0.15.7"
+moelle_sample = { git = "https://github.com/cet-t/moelle_sample", version = "0.1.1", features = [
+  "choice",
+] }
+reqwest = "0.13.5"
+scraper = "0.29.0"
+axum = "0.8.9"
+tokio-util = { version = "0.7.20", features = ["io"] }
+hmac = "0.13.0"
+sha2 = "0.11.3"
+getrandom = "0.4.4"
+serde = { version = "1.0.229", features = ["derive"] }
 
 [profile.release]
 lto = true

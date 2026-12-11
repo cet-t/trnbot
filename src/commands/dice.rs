@@ -21,8 +21,12 @@ pub async fn ndm(
     };
 
     let out = {
-        let vs = Vec::from_fn(n as usize, |_| rng.randi(1, m as i64).to_string());
-        vs.join(", ")
+        let values = Vec::from_fn(n as usize, |_| {
+            let n = rng.randi(1, m as i64);
+            format!("`{n}`")
+        });
+
+        values.join(" ")
     };
     ctx.send(reply!("{out}")).await?;
 

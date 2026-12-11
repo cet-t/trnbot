@@ -13,15 +13,12 @@ use discord_archiver::{
 use poise::CreateReply;
 use seren_ex::{Context, reply, toolkit::Bool};
 use serenity::{
-    builder::{CreateAttachment, CreateEmbed, CreateMessage},
+    builder::{CreateEmbed, CreateMessage},
     model::{Colour, id::ChannelId},
     prelude::Mentionable,
 };
-use tokio::fs::File;
 
-use crate::zipper;
-
-const LOG_DIR: &str = "logs";
+use crate::{file_server, zipper};
 
 mod colours {
     use serenity::model::{Colour, colour::colours::branding::GREEN};
@@ -77,7 +74,7 @@ pub async fn archive(
     let Ok(result) = archiver
         .archive_channel_with_options(
             channel_id.to_string(),
-            format!("./{LOG_DIR}"),
+            format!("./{}", file_server::LOG_DIR),
             &archive_options(channel_id, download_video),
         )
         .await
@@ -105,7 +102,15 @@ pub async fn archive(
         return Ok(());
     };
 
-    let dst_path = format!("./{LOG_DIR}/{dst_name}.zip");
+    let Ok(zip_filename) = file_server::make_zip_filename(dst_name) else {
+        msg.edit(
+            ctx,
+            make_msg("🚫 保存失敗！自分の名前がわからん…", colours::FAILURE),
+        )
+        .await?;
+        return Ok(());
+    };
+    let dst_path = format!("./{}/{zip_filename}", file_server::LOG_DIR);
     let dst_file = Path::new(&dst_path);
 
     if zipper::zip_directory(src_dir, dst_file).is_err() {
@@ -117,10 +122,22 @@ pub async fn archive(
         return Ok(());
     }
 
-    if send_dm(&ctx, dst_file).await.is_err() {
+    let Ok(link) = file_server::create_download_link(&zip_filename) else {
         msg.edit(
             ctx,
-            make_msg("🚫 送信失敗！ファイルおっきすぎ！", colours::FAILURE),
+            make_msg("🚫 保存失敗！ダウンロードURL生成ミス！", colours::FAILURE),
+        )
+        .await?;
+        return Ok(());
+    };
+
+    if send_dm(&ctx, &link).await.is_err() {
+        msg.edit(
+            ctx,
+            make_msg(
+                "🚫 送信失敗！DMを送れませんでした（DM受信設定を確認してください）",
+                colours::FAILURE,
+            ),
         )
         .await?;
         return Ok(());
@@ -138,7 +155,7 @@ pub async fn archive(
 
 #[poise::command(slash_command, owners_only)]
 pub async fn cleanup(ctx: Context<'_>) -> anyhow::Result<()> {
-    let paths = fs::read_dir(PathBuf::from(LOG_DIR))?
+    let paths = fs::read_dir(PathBuf::from(file_server::LOG_DIR))?
         .filter_map(Result::ok)
         .map(|e| e.path());
 
@@ -173,19 +190,15 @@ fn archive_options(id: ChannelId, download_video: impl Into<bool>) -> ArchiveOpt
     }
 }
 
-async fn send_dm(ctx: &Context<'_>, dst_file: &Path) -> anyhow::Result<()> {
-    let file = {
-        let f = File::open(dst_file).await?;
-        CreateAttachment::file(&f, dst_file.to_string_lossy()).await?
-    };
-
+async fn send_dm(ctx: &Context<'_>, link: &file_server::DownloadLink) -> anyhow::Result<()> {
     let guild_id = ctx.guild_id().unwrap_or_default().get();
     let channel_id = ctx.channel_id().get();
-    let msg = CreateMessage::default()
-        .content(format!(
-            "https://discord.com/channels/{guild_id}/{channel_id}"
-        ))
-        .add_file(file);
+    let msg = CreateMessage::default().content(format!(
+        "https://discord.com/channels/{guild_id}/{channel_id}\n\
+         📦 ダウンロード: {}\n\
+         ⏳ 有効期限: <t:{}:F> (<t:{}:R>)",
+        link.url, link.expires_at, link.expires_at
+    ));
 
     ctx.author().direct_message(ctx.http(), msg).await?;
 

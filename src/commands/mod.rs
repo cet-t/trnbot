@@ -3,11 +3,12 @@ use poise::Command;
 mod archive;
 mod dice;
 mod help;
+mod quiz;
 
 pub fn commands() -> Vec<Command<seren_ex::Data, anyhow::Error>> {
     vec![
-        help::help(),
         dice::ndm(),
+        quiz::quiz_normal(),
         archive::archive(),
         archive::cleanup(),
     ]

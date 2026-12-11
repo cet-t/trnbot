@@ -1,18 +1,58 @@
-use serenity::{client::FullEvent, prelude::Context};
+use moelle_a::Sfc32;
+use moelle_sample::Choice;
+use serenity::{
+    client::FullEvent,
+    model::channel::{Message, ReactionType},
+    prelude::Context,
+};
 
 use crate::common::{is_me, mentioned};
 
-#[allow(clippy::single_match)]
+#[derive(Debug, Clone, Copy)]
+struct Judge;
+
+impl Judge {
+    const O: &[&str] = &["⭕️", "✅"];
+    const X: &[&str] = &["❌️"];
+
+    pub fn yes() -> Option<ReactionType> {
+        let mut rng = Sfc32::from(0);
+
+        rng.choice(Self::O)
+            .map(|&o| ReactionType::Unicode(o.to_owned()))
+    }
+
+    pub fn no() -> ReactionType {
+        todo!()
+    }
+}
+
 pub async fn event_handler(ctx: &Context, event_type: &FullEvent) -> anyhow::Result<()> {
     match event_type {
-        FullEvent::Message { new_message: msg } if !is_me(msg.author.id) && mentioned(msg, ctx) => {
-            let content = msg.content_safe(&ctx.cache);
+        FullEvent::Message { new_message }
+            if !is_me(new_message.author.id) && mentioned(new_message, ctx) =>
+        {
+            let content = new_message.content_safe(&ctx.cache);
             if !content.is_empty() {
-                msg.reply(&ctx.http, content).await?;
+                new_message.reply(&ctx.http, content).await?;
+
+                if let Some(o) = Judge::yes() {
+                    new_message.react(&ctx.http, o).await?;
+                }
             }
         }
+        // FullEvent::Message { new_message } => {
+        //     on_message(ctx, new_message).await?;
+        // }
         _ => {}
     }
+
+    Ok(())
+}
+
+async fn on_message(ctx: &Context, msg: &Message) -> anyhow::Result<()> {
+    // msg.react(&ctx.http, ReactionType::Unicode(O.to_owned()))
+    //     .await?;
 
     Ok(())
 }
