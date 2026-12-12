@@ -24,6 +24,8 @@ scraper = "0.29.0"
 rand = "0.10.5"
 rand_sfc = "0.2.0"
 fileserver = { path = "fileserver", default-features = false }
+serde = { version = "1.0.230", features = ["derive"] }
+serde_json = "1.0.157"
 
 [profile.release]
 lto = true

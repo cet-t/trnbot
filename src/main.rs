@@ -1,12 +1,16 @@
+use std::sync::Arc;
+
 use seren_ex::{CommandRegistration, FrameworkConfig, SetupOptions, StartOptions, token};
 use serenity::{model::id::UserId, prelude::GatewayIntents};
 
-use crate::handlers::event_handler;
+use crate::{handlers::event_handler, state::BotState};
 
+mod assets;
 mod commands;
 mod common;
 mod handlers;
 mod quiz_works;
+mod state;
 mod zipper;
 
 #[tokio::main]
@@ -14,7 +18,9 @@ async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv()?;
     fileserver::validate_link_config()?;
 
-    seren_ex::start(StartOptions {
+    let state = Arc::new(BotState::load()?);
+
+    let mut client = seren_ex::client_builder(StartOptions {
         token_key: None,
         intents: GatewayIntents::GUILDS
             | GatewayIntents::GUILD_MESSAGES
@@ -40,8 +46,11 @@ async fn main() -> anyhow::Result<()> {
                 custom: None,
             },
         },
-    })
+    })?
+    .type_map_insert::<BotState>(state)
     .await?;
+
+    client.start().await?;
 
     Ok(())
 }

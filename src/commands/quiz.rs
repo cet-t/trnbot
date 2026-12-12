@@ -24,6 +24,7 @@ use serenity::builder::{CreateEmbed, CreateEmbedFooter, EditMessage};
 
 use crate::quiz_works::common::{BASE_URL, INDEX_RANGE, diff_to_colour};
 use crate::quiz_works::types::Quiz;
+use crate::state::BotState;
 
 const _QUIZ_DIR: &str = "quiz";
 
@@ -48,6 +49,8 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
         let now = chrono::Utc::now().timestamp_millis() as u64;
         Sfc64::seed_from_u64(id.wrapping_mul(now))
     };
+
+    let bot_state = BotState::from_ctx(ctx).await?;
 
     let index = rng.random_range(INDEX_RANGE);
     let url = format!("{BASE_URL}/{index}");
@@ -127,6 +130,8 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
                     let url = Arc::clone(&url);
                     let fin_tx = fin_tx.clone();
 
+                    let mut rng = rng.clone();
+                    let bot_state = bot_state.clone();
                     tokio::spawn(async move {
                         let Ok(Some(modal_r)) = interaction
                             .quick_modal(
@@ -143,7 +148,16 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
                         if !is_correct(modal_r.inputs.first(), &quiz_answer) {
                             let _ = modal_r
                                 .interaction
-                                .create_response(&serenity_ctx, make_msg("aiueo"))
+                                .create_response(
+                                    &serenity_ctx,
+                                    make_msg(
+                                        bot_state
+                                            .assets
+                                            .quiz
+                                            .incorrect_message(&mut rng)
+                                            .unwrap_or(""),
+                                    ),
+                                )
                                 .await;
                             return;
                         }
@@ -169,7 +183,16 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
 
                         let _ = modal_r
                             .interaction
-                            .create_response(&serenity_ctx, make_msg("お…？"))
+                            .create_response(
+                                &serenity_ctx,
+                                make_msg(
+                                    bot_state
+                                        .assets
+                                        .quiz
+                                        .correct_message(&mut rng)
+                                        .unwrap_or(""),
+                                ),
+                            )
                             .await;
 
                         let answers_s = make_answers_s(&state.answers);
