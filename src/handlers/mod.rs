@@ -1,5 +1,5 @@
-use moelle_a::Sfc32;
-use moelle_sample::Choice;
+use rand::seq::IndexedRandom;
+use rand_sfc::Sfc32;
 use serenity::{
     client::FullEvent,
     model::channel::{Message, ReactionType},
@@ -16,9 +16,10 @@ impl Judge {
     const X: &[&str] = &["❌️"];
 
     pub fn yes() -> Option<ReactionType> {
-        let mut rng = Sfc32::from(0);
+        let mut rng: Sfc32 = rand::make_rng();
 
-        rng.choice(Self::O)
+        Self::O
+            .choose(&mut rng)
             .map(|&o| ReactionType::Unicode(o.to_owned()))
     }
 

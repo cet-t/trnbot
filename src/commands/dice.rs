@@ -1,4 +1,5 @@
-use moelle_a::{Sfc64, moelle::Rng};
+use rand::{RngExt, SeedableRng};
+use rand_sfc::Sfc64;
 use seren_ex::{Context, reply};
 
 #[poise::command(
@@ -17,12 +18,12 @@ pub async fn ndm(
         let id = user.id.get();
         let now = chrono::Utc::now().timestamp_millis() as u64;
         let seed = id.wrapping_mul(now);
-        Sfc64::from(seed)
+        Sfc64::seed_from_u64(seed)
     };
 
     let out = {
         let values = Vec::from_fn(n as usize, |_| {
-            let n = rng.randi(1, m as i64);
+            let n = rng.random_range(1..(m as i64));
             format!("`{n}`")
         });
 

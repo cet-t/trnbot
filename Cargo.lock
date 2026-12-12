@@ -1488,26 +1488,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "moelle_a"
-version = "0.1.1"
-source = "git+https://github.com/cet-t/moelle_a?rev=f4bc5c6#f4bc5c6f4bafa19ccc371445530be9108423caeb"
-dependencies = [
- "moelle",
- "splitmix",
-]
-
-[[package]]
 name = "moelle_sample"
 version = "0.1.0"
 source = "git+https://github.com/cet-t/moelle_sample?rev=60558eb#60558eb601a583ca556d79eac64876c6aeb5990a"
-dependencies = [
- "moelle",
-]
-
-[[package]]
-name = "moelle_sample"
-version = "0.1.1"
-source = "git+https://github.com/cet-t/moelle_sample#4b76a5bbe239867ab1869163225880e7a4e7669b"
 dependencies = [
  "moelle",
 ]
@@ -1809,7 +1792,7 @@ dependencies = [
  "bytes",
  "getrandom 0.4.4",
  "lru-slab",
- "rand 0.10.4",
+ "rand 0.10.5",
  "rand_pcg",
  "ring",
  "rustc-hash",
@@ -1864,9 +1847,9 @@ dependencies = [
 
 [[package]]
 name = "rand"
-version = "0.10.4"
+version = "0.10.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "8f6fa277c67e6ea590466f04c3fe82cb509f0864fe470643e5570de9514a9b11"
+checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
 dependencies = [
  "chacha20",
  "getrandom 0.4.4",
@@ -1903,6 +1886,15 @@ name = "rand_pcg"
 version = "0.10.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "eb95882a1e14462c69aea9984bb261293ccfe6022ef8de0eda18bd5afb0052df"
+dependencies = [
+ "rand_core 0.10.1",
+]
+
+[[package]]
+name = "rand_sfc"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a429a4b60b543f61ddd5a55f31d39a2ece77617cb40bf83ceedef1c3e6e514a9"
 dependencies = [
  "rand_core 0.10.1",
 ]
@@ -2373,8 +2365,8 @@ dependencies = [
  "colours",
  "dotenvy",
  "log",
- "moelle_a 0.1.0",
- "moelle_sample 0.1.0",
+ "moelle_a",
+ "moelle_sample",
  "poise 0.7.1",
  "seren",
  "serenity",
@@ -2975,9 +2967,9 @@ dependencies = [
  "dotenvy",
  "getrandom 0.4.4",
  "hmac",
- "moelle_a 0.1.1",
- "moelle_sample 0.1.1",
  "poise 0.7.1",
+ "rand 0.10.5",
+ "rand_sfc",
  "reqwest 0.13.5",
  "scraper",
  "serde",

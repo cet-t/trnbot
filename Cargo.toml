@@ -6,9 +6,6 @@ edition = "2024"
 [dependencies]
 anyhow = "1.0.105"
 chrono = "0.4.45"
-moelle_a = { git = "https://github.com/cet-t/moelle_a", rev = "f4bc5c6", features = [
-  "sfc",
-] }
 poise = "0.7.1"
 seren = { git = "https://github.com/cet-t/seren", version = "0.1.0" }
 seren-ex = { git = "https://github.com/cet-t/seren-ex", version = "1.0.0-pre.1" }
@@ -18,9 +15,6 @@ discord-archiver = { path = "../discord-archiver" }
 zip = "9.9.0"
 walkdir = "3.1.0"
 dotenvy = "0.15.7"
-moelle_sample = { git = "https://github.com/cet-t/moelle_sample", version = "0.1.1", features = [
-  "choice",
-] }
 reqwest = "0.13.5"
 scraper = "0.29.0"
 axum = "0.8.9"
@@ -29,6 +23,8 @@ hmac = "0.13.0"
 sha2 = "0.11.3"
 getrandom = "0.4.4"
 serde = { version = "1.0.229", features = ["derive"] }
+rand = "0.10.5"
+rand_sfc = "0.2.0"
 
 [profile.release]
 lto = true
