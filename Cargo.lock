@@ -765,6 +765,21 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "da7c62ceae207dd37ea5b845da6a0696c799f85e97da1ab5b7910be3c1c80223"
 
 [[package]]
+name = "fileserver"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "axum",
+ "dotenvy",
+ "getrandom 0.4.4",
+ "hmac",
+ "serde",
+ "sha2",
+ "tokio",
+ "tokio-util",
+]
+
+[[package]]
 name = "find-msvc-tools"
 version = "0.1.17"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2961,24 +2976,19 @@ name = "trnbot"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "axum",
  "chrono",
  "discord-archiver",
  "dotenvy",
- "getrandom 0.4.4",
- "hmac",
+ "fileserver",
  "poise 0.7.1",
  "rand 0.10.5",
  "rand_sfc",
  "reqwest 0.13.5",
  "scraper",
- "serde",
  "seren",
  "seren-ex",
  "serenity",
- "sha2",
  "tokio",
- "tokio-util",
  "walkdir 3.1.0",
  "zip",
 ]

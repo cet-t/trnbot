@@ -1,4 +1,4 @@
-use std::sync::Arc;
+use std::{future::Future, sync::Arc};
 
 use anyhow::Context;
 use axum::{
@@ -10,7 +10,7 @@ use axum::{
     routing::get,
 };
 use serde::Deserialize;
-use tokio::fs::File;
+use tokio::{fs::File, net::TcpListener};
 use tokio_util::io::ReaderStream;
 
 use super::{
@@ -25,24 +25,36 @@ struct DownloadQuery {
     sig: String,
 }
 
-pub async fn spawn() -> anyhow::Result<()> {
-    let config = config::init()?;
+pub struct BoundServer {
+    listener: TcpListener,
+    app: Router,
+}
+
+pub async fn bind() -> anyhow::Result<BoundServer> {
+    let config = Arc::new(config::load_server_config()?);
     let addr = config.bind_addr;
 
-    let listener = tokio::net::TcpListener::bind(addr)
+    let listener = TcpListener::bind(addr)
         .await
         .with_context(|| format!("failed to bind file server to {addr}"))?;
 
-    let app = build_router(config);
+    println!("[fileserver] listening on http://{addr}");
+    Ok(BoundServer {
+        listener,
+        app: build_router(config),
+    })
+}
 
-    println!("[file_server] listening on http://{addr}");
-    tokio::spawn(async move {
-        if let Err(err) = axum::serve(listener, app).await {
-            eprintln!("[file_server] server error: {err}");
-        }
-    });
-
-    Ok(())
+impl BoundServer {
+    pub async fn serve<F>(self, shutdown: F) -> anyhow::Result<()>
+    where
+        F: Future<Output = ()> + Send + 'static,
+    {
+        axum::serve(self.listener, self.app)
+            .with_graceful_shutdown(shutdown)
+            .await
+            .context("file server exited with error")
+    }
 }
 
 fn build_router(config: Arc<ServerConfig>) -> Router {

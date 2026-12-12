@@ -3,14 +3,14 @@ use sha2::Sha256;
 
 type HmacSha256 = Hmac<Sha256>;
 
-pub(super) fn random_bytes<const N: usize>() -> anyhow::Result<[u8; N]> {
+pub(crate) fn random_bytes<const N: usize>() -> anyhow::Result<[u8; N]> {
     let mut buf = [0u8; N];
     getrandom::fill(&mut buf)
         .map_err(|e| anyhow::anyhow!("failed to generate random bytes: {e}"))?;
     Ok(buf)
 }
 
-pub(super) fn sign(secret: &[u8], filename: &str, exp: u64) -> String {
+pub(crate) fn sign(secret: &[u8], filename: &str, exp: u64) -> String {
     let mut mac = HmacSha256::new_from_slice(secret).expect("HMAC accepts keys of any length");
     mac.update(filename.as_bytes());
     mac.update(b":");
@@ -18,7 +18,8 @@ pub(super) fn sign(secret: &[u8], filename: &str, exp: u64) -> String {
     hex_encode(&mac.finalize().into_bytes())
 }
 
-pub(super) fn verify_signature(secret: &[u8], filename: &str, exp: u64, sig_hex: &str) -> bool {
+#[cfg(feature = "server")]
+pub(crate) fn verify_signature(secret: &[u8], filename: &str, exp: u64, sig_hex: &str) -> bool {
     let Some(sig_bytes) = hex_decode(sig_hex) else {
         return false;
     };
@@ -29,7 +30,7 @@ pub(super) fn verify_signature(secret: &[u8], filename: &str, exp: u64, sig_hex:
     mac.verify_slice(&sig_bytes).is_ok()
 }
 
-pub(super) fn hex_encode(bytes: &[u8]) -> String {
+pub(crate) fn hex_encode(bytes: &[u8]) -> String {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     let mut out = String::with_capacity(bytes.len() * 2);
     for &b in bytes {
@@ -39,6 +40,7 @@ pub(super) fn hex_encode(bytes: &[u8]) -> String {
     out
 }
 
+#[cfg(feature = "server")]
 fn hex_decode(s: &str) -> Option<Vec<u8>> {
     if !s.len().is_multiple_of(2) {
         return None;
@@ -53,6 +55,7 @@ fn hex_decode(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
+#[cfg(feature = "server")]
 fn from_hex_digit(b: u8) -> Option<u8> {
     match b {
         b'0'..=b'9' => Some(b - b'0'),

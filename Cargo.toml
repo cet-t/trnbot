@@ -1,3 +1,7 @@
+[workspace]
+members = ["fileserver"]
+resolver = "3"
+
 [package]
 name = "trnbot"
 version = "0.1.0"
@@ -17,14 +21,9 @@ walkdir = "3.1.0"
 dotenvy = "0.15.7"
 reqwest = "0.13.5"
 scraper = "0.29.0"
-axum = "0.8.9"
-tokio-util = { version = "0.7.20", features = ["io"] }
-hmac = "0.13.0"
-sha2 = "0.11.3"
-getrandom = "0.4.4"
-serde = { version = "1.0.229", features = ["derive"] }
 rand = "0.10.5"
 rand_sfc = "0.2.0"
+fileserver = { path = "fileserver", default-features = false }
 
 [profile.release]
 lto = true

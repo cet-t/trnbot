@@ -18,7 +18,7 @@ use serenity::{
     prelude::Mentionable,
 };
 
-use crate::{file_server, zipper};
+use crate::zipper;
 
 mod colours {
     use serenity::model::{Colour, colour::colours::branding::GREEN};
@@ -74,7 +74,7 @@ pub async fn archive(
     let Ok(result) = archiver
         .archive_channel_with_options(
             channel_id.to_string(),
-            format!("./{}", file_server::LOG_DIR),
+            format!("./{}", fileserver::LOG_DIR),
             &archive_options(channel_id, download_video),
         )
         .await
@@ -102,7 +102,7 @@ pub async fn archive(
         return Ok(());
     };
 
-    let Ok(zip_filename) = file_server::make_zip_filename(dst_name) else {
+    let Ok(zip_filename) = fileserver::make_zip_filename(dst_name) else {
         msg.edit(
             ctx,
             make_msg("🚫 保存失敗！自分の名前がわからん…", colours::FAILURE),
@@ -110,7 +110,7 @@ pub async fn archive(
         .await?;
         return Ok(());
     };
-    let dst_path = format!("./{}/{zip_filename}", file_server::LOG_DIR);
+    let dst_path = format!("./{}/{zip_filename}", fileserver::LOG_DIR);
     let dst_file = Path::new(&dst_path);
 
     if zipper::zip_directory(src_dir, dst_file).is_err() {
@@ -122,7 +122,7 @@ pub async fn archive(
         return Ok(());
     }
 
-    let Ok(link) = file_server::create_download_link(&zip_filename) else {
+    let Ok(link) = fileserver::create_download_link(&zip_filename) else {
         msg.edit(
             ctx,
             make_msg("🚫 保存失敗！ダウンロードURL生成ミス！", colours::FAILURE),
@@ -155,7 +155,7 @@ pub async fn archive(
 
 #[poise::command(slash_command, owners_only)]
 pub async fn cleanup(ctx: Context<'_>) -> anyhow::Result<()> {
-    let paths = fs::read_dir(PathBuf::from(file_server::LOG_DIR))?
+    let paths = fs::read_dir(PathBuf::from(fileserver::LOG_DIR))?
         .filter_map(Result::ok)
         .map(|e| e.path());
 
@@ -190,7 +190,7 @@ fn archive_options(id: ChannelId, download_video: impl Into<bool>) -> ArchiveOpt
     }
 }
 
-async fn send_dm(ctx: &Context<'_>, link: &file_server::DownloadLink) -> anyhow::Result<()> {
+async fn send_dm(ctx: &Context<'_>, link: &fileserver::DownloadLink) -> anyhow::Result<()> {
     let guild_id = ctx.guild_id().unwrap_or_default().get();
     let channel_id = ctx.channel_id().get();
     let msg = CreateMessage::default().content(format!(

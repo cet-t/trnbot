@@ -1,5 +1,4 @@
 /target
 .env
 logs/
-trnbot
-response.html
+bin/

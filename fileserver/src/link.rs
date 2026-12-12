@@ -32,7 +32,7 @@ pub fn make_zip_filename(prefix: &str) -> anyhow::Result<String> {
 }
 
 pub fn create_download_link(filename: &str) -> anyhow::Result<DownloadLink> {
-    let config = config::get()?;
+    let config = config::load_link_config()?;
 
     if !is_valid_zip_filename(filename) {
         bail!("invalid zip filename: {filename}");
@@ -48,7 +48,7 @@ pub fn create_download_link(filename: &str) -> anyhow::Result<DownloadLink> {
     Ok(DownloadLink { url, expires_at })
 }
 
-pub(super) fn is_valid_zip_filename(name: &str) -> bool {
+pub(crate) fn is_valid_zip_filename(name: &str) -> bool {
     if name.len() <= 4 || !name.ends_with(".zip") {
         return false;
     }
@@ -64,7 +64,7 @@ pub(super) fn is_valid_zip_filename(name: &str) -> bool {
     Path::new(name).file_name() == Some(OsStr::new(name))
 }
 
-pub(super) fn current_unix_secs() -> u64 {
+pub(crate) fn current_unix_secs() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map(|d| d.as_secs())

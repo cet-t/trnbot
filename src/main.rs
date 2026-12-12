@@ -5,7 +5,6 @@ use crate::handlers::event_handler;
 
 mod commands;
 mod common;
-mod file_server;
 mod handlers;
 mod quiz_works;
 mod zipper;
@@ -13,8 +12,7 @@ mod zipper;
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv()?;
-    file_server::spawn().await?;
-    file_server::spawn_tunnel().await?;
+    fileserver::validate_link_config()?;
 
     seren_ex::start(StartOptions {
         token_key: None,
