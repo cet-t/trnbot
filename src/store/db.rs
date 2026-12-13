@@ -171,6 +171,23 @@ impl Store {
         .await
         .context("")?
     }
+
+    pub async fn checkpoint(&self) -> anyhow::Result<()> {
+        let conn = Arc::clone(&self.conn);
+        tokio::task::spawn_blocking(move || {
+            let conn = conn.lock().map_err(|e| anyhow::anyhow!("{e}"))?;
+            let (busy, _log, _checkpointed): (i64, i64, i64) =
+                conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+                    Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+                })?;
+            if busy != 0 {
+                anyhow::bail!("");
+            }
+            Ok(())
+        })
+        .await
+        .context("")?
+    }
 }
 
 fn configure_connection(conn: &Connection) -> anyhow::Result<()> {

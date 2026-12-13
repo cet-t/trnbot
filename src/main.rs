@@ -48,10 +48,49 @@ async fn main() -> anyhow::Result<()> {
             },
         },
     })?
-    .type_map_insert::<BotState>(state)
+    .type_map_insert::<BotState>(Arc::clone(&state))
     .await?;
 
-    client.start().await?;
+    let shard_manager = Arc::clone(&client.shard_manager);
+    let shutdown_handle = tokio::spawn(async move {
+        wait_for_shutdown_signal().await;
+        shard_manager.shutdown_all().await;
+    });
+
+    let start_result = client.start().await;
+    shutdown_handle.abort();
+
+    state.store.checkpoint().await?;
+
+    start_result?;
 
     Ok(())
+}
+
+async fn wait_for_shutdown_signal() {
+    let ctrl_c = async {
+        if tokio::signal::ctrl_c().await.is_err() {
+            std::future::pending::<()>().await;
+        }
+    };
+
+    #[cfg(unix)]
+    let terminate = async {
+        match tokio::signal::unix::signal(tokio::signal::unix::SignalKind::terminate()) {
+            Ok(mut sig) => {
+                sig.recv().await;
+            }
+            Err(_) => {
+                std::future::pending::<()>().await;
+            }
+        }
+    };
+
+    #[cfg(not(unix))]
+    let terminate = std::future::pending::<()>();
+
+    tokio::select! {
+        _ = ctrl_c => {}
+        _ = terminate => {}
+    }
 }
