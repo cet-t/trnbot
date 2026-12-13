@@ -1,11 +1,14 @@
 use std::ops::Range;
 
+use hashbrown::HashSet;
 use serenity::model::{
     Colour,
+    channel::Message,
     colour::colours::{
         branding::{GREEN, RED, YELLOW},
         roles::{DARK_GREY, ORANGE, PURPLE},
     },
+    id::UserId,
 };
 
 pub const BASE_URL: &str = "https://quiz-works.com/detail";
@@ -33,4 +36,20 @@ pub fn diff_to_colour(diff: Option<f32>) -> Colour {
     }
 
     DIFF_COLOUR_INSANE
+}
+
+pub struct QuizState {
+    pub answers: HashSet<UserId>,
+    pub finished: bool,
+    pub msg: Message,
+}
+
+impl QuizState {
+    pub fn new(msg: Message) -> Self {
+        Self {
+            answers: HashSet::new(),
+            finished: false,
+            msg,
+        }
+    }
 }

@@ -1,8 +1,5 @@
-use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
-
-use tokio::sync::{Mutex, watch};
 
 use ::serenity::builder::{
     CreateActionRow, CreateButton, CreateInteractionResponse, CreateInteractionResponseMessage,
@@ -11,22 +8,22 @@ use ::serenity::collector::ComponentInteractionCollector;
 use ::serenity::futures::StreamExt;
 use ::serenity::model::Colour;
 use ::serenity::model::application::ButtonStyle;
-use ::serenity::model::channel::{EmbedField, Message};
+use ::serenity::model::channel::EmbedField;
 use ::serenity::model::id::UserId;
 use ::serenity::prelude::Mentionable;
 use ::serenity::utils::CreateQuickModal;
+use hashbrown::HashSet;
 use poise::CreateReply;
 use poise::serenity_prelude as serenity;
 use rand::{RngExt, SeedableRng};
 use rand_sfc::Sfc64;
 use seren_ex::Context;
 use serenity::builder::{CreateEmbed, CreateEmbedFooter, EditMessage};
+use tokio::sync::{Mutex, watch};
 
-use crate::quiz_works::common::{BASE_URL, INDEX_RANGE, diff_to_colour};
+use crate::quiz_works::common::{BASE_URL, INDEX_RANGE, QuizState, diff_to_colour};
 use crate::quiz_works::types::Quiz;
 use crate::state::BotState;
-
-const _QUIZ_DIR: &str = "quiz";
 
 const BTN_ANSWER: &str = "btn_answer";
 const BTN_CLOSE: &str = "btn_close";
@@ -37,6 +34,68 @@ const FIELD_DIFFICULTY: usize = 2;
 const FIELD_ANSWERS: usize = 3;
 
 const MAX_ANSWERS: usize = 3;
+
+const CORRECT_FB: &str = "⭕️";
+const INCORRECT_FB: &str = "❌️";
+
+#[poise::command(
+    slash_command,
+    name_localized("ja", "クイズ成績"),
+    description_localized("ja", "クイズの成績を確認")
+)]
+pub async fn quiz_stat(
+    ctx: Context<'_>,
+    #[name_localized("ja", "ユーザー")]
+    #[description_localized("ja", "成績を確認するユーザー（既定値は自分）")]
+    user_id: Option<UserId>,
+) -> anyhow::Result<()> {
+    let target_id = user_id.unwrap_or_else(|| ctx.author().id);
+    let bot_state = BotState::from_ctx(ctx).await?;
+    let stat = bot_state.store.load_quiz_data(target_id).await?;
+
+    let embed = match stat {
+        Some(stat) if stat.total_count() > 0 => {
+            let total = stat.total_count();
+            let accuracy_s = stat
+                .accuracy()
+                .map(|acc| format!("{acc:.1}% ({}/{total})", stat.correct_count))
+                .unwrap_or("-".to_owned());
+            let avg_diff_s = stat
+                .avg_correct_difficulty
+                .map(|d| format!("{d:.2} / 5.0"))
+                .unwrap_or("-".to_owned());
+            let colour = stat
+                .avg_correct_difficulty
+                .map(|d| diff_to_colour(Some(d as f32)))
+                .unwrap_or(Colour::BLURPLE);
+
+            let embed = CreateEmbed::default()
+                .title("クイズ成績")
+                .colour(colour)
+                .field("ユーザー", target_id.mention().to_string(), false)
+                .field("正解数", format!("{} 回", stat.correct_count), true)
+                .field("不正解数", format!("{} 回", stat.incorrect_count), true)
+                .field("正答率", accuracy_s, true)
+                .field("正解平均難易度", avg_diff_s, true);
+
+            // プライバシー保護でいったんなし
+            // if let Some(ts) = stat.last_answered_at {
+            //     embed.field("最終回答", format!("<t:{ts}:R>"), true)
+            // } else {
+            embed
+            // }
+        }
+        _ => CreateEmbed::default()
+            .title("クイズ成績")
+            .colour(Colour::DARK_GREY)
+            .field("ユーザー", target_id.mention().to_string(), false)
+            .description("まだクイズの回答記録がありません。"),
+    };
+
+    ctx.send(CreateReply::default().embed(embed)).await?;
+
+    Ok(())
+}
 
 #[poise::command(
     slash_command,
@@ -59,8 +118,8 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
     let quiz = Quiz::parse(&text)?;
 
     let tags_s = {
-        let s: Vec<_> = quiz.tags.iter().map(|tag| format!("||#{tag}||")).collect();
-        s.join(" ")
+        let s: Vec<_> = quiz.tags.iter().map(|tag| format!("||{tag}||")).collect();
+        s.join("\n")
     };
 
     let diff_s = {
@@ -75,15 +134,18 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
     let rep_h = ctx
         .send(
             CreateReply::default()
-                .embed(
-                    CreateEmbed::default()
-                        .colour(colour_e)
-                        .field(quiz.question, "", false)
-                        .field("タグ", tags_s, false)
-                        .field("難易度", diff_s, false)
-                        .field("正解者", "-", false)
-                        .footer(CreateEmbedFooter::new(&url)),
-                )
+                .embed(make_nquiz_embed(
+                    &quiz.question,
+                    "",
+                    "タグ",
+                    &tags_s,
+                    "難易度",
+                    &diff_s,
+                    "正解者",
+                    "-",
+                    &url,
+                    colour_e,
+                ))
                 .components(vec![answer_buttons(false)]),
         )
         .await?;
@@ -93,24 +155,20 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
 
     let serenity_ctx = ctx.serenity_context().clone();
     let fields = Arc::new(msg.embeds.first().map(|e| e.fields.clone()).unwrap());
-    let quiz_answer = Arc::new(quiz.answer);
+    let quiz = Arc::new(quiz);
     let url = Arc::new(url);
-    let state = Arc::new(Mutex::new(QuizState {
-        answers: HashSet::new(),
-        finished: false,
-        msg,
-    }));
+    let state = Arc::new(Mutex::new(QuizState::new(msg)));
 
     tokio::spawn(async move {
         let mut interactions = ComponentInteractionCollector::new(&serenity_ctx)
             .message_id(msg_id)
             .stream();
-        let (fin_tx, mut fin_rx) = watch::channel(false);
+        let (fin_s, mut fin_r) = watch::channel(false);
 
         loop {
             let interaction = tokio::select! {
-                changed = fin_rx.changed() => {
-                    if changed.is_err() || *fin_rx.borrow() {
+                changed = fin_r.changed() => {
+                    if changed.is_err() || *fin_r.borrow() {
                         break;
                     }
                     continue;
@@ -126,14 +184,13 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
                     let serenity_ctx = serenity_ctx.clone();
                     let state = Arc::clone(&state);
                     let fields = Arc::clone(&fields);
-                    let quiz_answer = Arc::clone(&quiz_answer);
+                    let quiz = Arc::clone(&quiz);
                     let url = Arc::clone(&url);
-                    let fin_tx = fin_tx.clone();
+                    let fin_s = fin_s.clone();
 
-                    let mut rng = rng.clone();
                     let bot_state = bot_state.clone();
                     tokio::spawn(async move {
-                        let Ok(Some(modal_r)) = interaction
+                        let modal_r = match interaction
                             .quick_modal(
                                 &serenity_ctx,
                                 CreateQuickModal::new("クイズ")
@@ -141,11 +198,48 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
                                     .short_field("回答"),
                             )
                             .await
-                        else {
-                            return;
+                        {
+                            Ok(Some(r)) => r,
+                            _ => return,
                         };
 
-                        if !is_correct(modal_r.inputs.first(), &quiz_answer) {
+                        if !is_correct(modal_r.inputs.first(), &quiz.answer) {
+                            let (finished, already_answered) = {
+                                let state = state.lock().await;
+                                (state.finished, state.answers.contains(&interaction.user.id))
+                            };
+                            if finished {
+                                let _ = modal_r
+                                    .interaction
+                                    .create_response(&serenity_ctx, make_msg("置いてかれてる"))
+                                    .await;
+                                return;
+                            }
+
+                            if already_answered {
+                                let _ = modal_r
+                                    .interaction
+                                    .create_response(
+                                        &serenity_ctx,
+                                        make_msg("あ、勘で当てたかwそかそかw"),
+                                    )
+                                    .await;
+                                return;
+                            }
+
+                            if let Err(e) = bot_state
+                                .store
+                                .record_quiz_result(
+                                    interaction.user.id,
+                                    index,
+                                    false,
+                                    quiz.difficulty,
+                                )
+                                .await
+                            {
+                                eprintln!("{e:#}");
+                            }
+
                             let _ = modal_r
                                 .interaction
                                 .create_response(
@@ -154,8 +248,8 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
                                         bot_state
                                             .assets
                                             .quiz
-                                            .incorrect_message(&mut rng)
-                                            .unwrap_or(""),
+                                            .incorrect_message()
+                                            .unwrap_or(INCORRECT_FB),
                                     ),
                                 )
                                 .await;
@@ -166,15 +260,26 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
                         if state.finished {
                             let _ = modal_r
                                 .interaction
-                                .create_response(
-                                    &serenity_ctx,
-                                    make_msg("このクイズはすでに終了しています"),
-                                )
+                                .create_response(&serenity_ctx, make_msg("置いてかれてる"))
                                 .await;
                             return;
                         }
 
-                        let _ = state.answers.insert(interaction.user.id);
+                        if !state.answers.insert(interaction.user.id) {
+                            let _ = modal_r
+                                .interaction
+                                .create_response(&serenity_ctx, make_msg("何回当てるんや"))
+                                .await;
+                            return;
+                        }
+
+                        if let Err(e) = bot_state
+                            .store
+                            .record_quiz_result(interaction.user.id, index, true, quiz.difficulty)
+                            .await
+                        {
+                            eprintln!("{e:#}");
+                        }
 
                         let is_fin = state.answers.len() >= MAX_ANSWERS;
                         if is_fin {
@@ -189,27 +294,26 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
                                     bot_state
                                         .assets
                                         .quiz
-                                        .correct_message(&mut rng)
-                                        .unwrap_or(""),
+                                        .correct_message()
+                                        .unwrap_or(CORRECT_FB),
                                 ),
                             )
                             .await;
 
                         let answers_s = make_answers_s(&state.answers);
-                        let edit_colour = if is_fin { Colour::DARK_GREY } else { colour_e };
                         let edit = on_answered(
-                            edit_colour,
+                            colour_e,
                             Some(&answers_s),
                             &fields,
                             &url,
-                            &quiz_answer,
+                            &quiz.answer,
                             is_fin,
                         );
 
                         let _ = state.msg.edit(&serenity_ctx, edit).await;
 
                         if is_fin {
-                            let _ = fin_tx.send(true);
+                            let _ = fin_s.send(true);
                         }
                     });
                 }
@@ -226,16 +330,16 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
 
                     let answers_s = make_answers_s(&state.answers);
                     let edit = on_answered(
-                        Colour::DARK_GREY,
+                        colour_e,
                         Some(&answers_s),
                         &fields,
                         &url,
-                        &quiz_answer,
+                        &quiz.answer,
                         true,
                     );
                     let _ = state.msg.edit(&serenity_ctx, edit).await;
 
-                    let _ = fin_tx.send(true);
+                    let _ = fin_s.send(true);
                     break;
                 }
                 _ => {}
@@ -244,12 +348,6 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
     });
 
     Ok(())
-}
-
-struct QuizState {
-    answers: HashSet<UserId>,
-    finished: bool,
-    msg: Message,
 }
 
 fn make_msg(label: impl Into<String>) -> CreateInteractionResponse {
@@ -284,13 +382,18 @@ fn on_answered(
     let diff = fields.get(FIELD_DIFFICULTY).unwrap();
     let answers = fields.get(FIELD_ANSWERS).unwrap();
 
-    let embed = CreateEmbed::default()
-        .colour(colour_e)
-        .field(&theme.name, &theme.value, false)
-        .field(&tags.name, &tags.value, false)
-        .field(&diff.name, &diff.value, false)
-        .field(&answers.name, answers_s.unwrap_or(&answers.value), false)
-        .footer(CreateEmbedFooter::new(url));
+    let embed = make_nquiz_embed(
+        &theme.name,
+        &theme.value,
+        &tags.name,
+        &tags.value,
+        &diff.name,
+        &diff.value,
+        &answers.name,
+        answers_s.unwrap_or(&answers.value),
+        url,
+        colour_e,
+    );
 
     let embed = if is_fin {
         embed.field("答え", format!("||{answer}||"), false)
@@ -301,6 +404,28 @@ fn on_answered(
     EditMessage::new()
         .embed(embed)
         .components(vec![answer_buttons(is_fin)])
+}
+
+#[allow(clippy::too_many_arguments)]
+fn make_nquiz_embed(
+    theme_n: &str,
+    theme_v: &str,
+    tags_n: &str,
+    tags_v: &str,
+    diff_n: &str,
+    diff_v: &str,
+    ans_n: &str,
+    ans_v: &str,
+    url: &str,
+    colour: Colour,
+) -> CreateEmbed {
+    CreateEmbed::default()
+        .colour(colour)
+        .field(theme_n, theme_v, false)
+        .field(tags_n, tags_v, true)
+        .field(diff_n, diff_v, true)
+        .field(ans_n, ans_v, false)
+        .footer(CreateEmbedFooter::new(url))
 }
 
 fn is_correct(input: Option<&String>, cor: &str) -> bool {

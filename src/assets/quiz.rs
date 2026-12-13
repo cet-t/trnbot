@@ -1,6 +1,7 @@
 use std::{fs, io::Read, path::PathBuf};
 
-use rand::{Rng, seq::IndexedRandom};
+use rand::seq::IndexedRandom;
+use rand_sfc::Sfc32;
 
 use crate::assets::ASSETS_DIR;
 
@@ -24,11 +25,13 @@ impl Quiz {
         Ok(json)
     }
 
-    pub fn correct_message(&self, rng: &mut impl Rng) -> Option<&str> {
-        self.correct.choose(rng).map(|msg| msg.as_str())
+    pub fn correct_message(&self) -> Option<&str> {
+        let mut rng: Sfc32 = rand::make_rng();
+        self.correct.choose(&mut rng).map(|msg| msg.as_str())
     }
 
-    pub fn incorrect_message(&self, rng: &mut impl Rng) -> Option<&str> {
-        self.incorrect.choose(rng).map(|msg| msg.as_str())
+    pub fn incorrect_message(&self) -> Option<&str> {
+        let mut rng: Sfc32 = rand::make_rng();
+        self.incorrect.choose(&mut rng).map(|msg| msg.as_str())
     }
 }

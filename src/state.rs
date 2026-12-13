@@ -3,6 +3,7 @@ use std::sync::Arc;
 use anyhow::Context;
 
 use crate::assets::quiz::Quiz;
+use crate::store::Store;
 
 #[derive(Debug, Clone)]
 pub struct Assets {
@@ -20,12 +21,14 @@ impl Assets {
 #[derive(Debug, Clone)]
 pub struct BotState {
     pub assets: Assets,
+    pub store: Store,
 }
 
 impl BotState {
     pub fn load() -> anyhow::Result<Self> {
         Ok(Self {
             assets: Assets::load()?,
+            store: Store::load()?,
         })
     }
 

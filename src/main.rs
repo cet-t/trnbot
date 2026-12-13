@@ -11,6 +11,7 @@ mod common;
 mod handlers;
 mod quiz_works;
 mod state;
+mod store;
 mod zipper;
 
 #[tokio::main]
@@ -28,8 +29,8 @@ async fn main() -> anyhow::Result<()> {
         framework: FrameworkConfig {
             options: poise::FrameworkOptions {
                 commands: commands::commands(),
-                event_handler: |_fw, evt| {
-                    Box::pin(async move { event_handler(_fw.serenity_context, evt).await })
+                event_handler: |fw, evt| {
+                    Box::pin(async move { event_handler(fw.serenity_context, evt).await })
                 },
                 owners: token!("OWNERS")?
                     .split(',')
