@@ -3,6 +3,7 @@ use std::sync::Arc;
 use anyhow::Context;
 
 use crate::assets::quiz::Quiz;
+use crate::quiz_works::llm_judge::LlmJudge;
 use crate::store::Store;
 
 #[derive(Debug, Clone)]
@@ -22,6 +23,7 @@ impl Assets {
 pub struct BotState {
     pub assets: Assets,
     pub store: Store,
+    pub llm_judge: Option<LlmJudge>,
 }
 
 impl BotState {
@@ -29,6 +31,7 @@ impl BotState {
         Ok(Self {
             assets: Assets::load()?,
             store: Store::load()?,
+            llm_judge: LlmJudge::from_env()?,
         })
     }
 

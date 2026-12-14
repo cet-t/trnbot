@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use ::serenity::builder::{
     CreateActionRow, CreateButton, CreateInteractionResponse, CreateInteractionResponseMessage,
+    EditInteractionResponse,
 };
 use ::serenity::collector::ComponentInteractionCollector;
 use ::serenity::futures::StreamExt;
@@ -204,32 +205,81 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
                             _ => return,
                         };
 
-                        if !modal_r
-                            .inputs
-                            .first()
-                            .is_some_and(|a| is_correct(a, &quiz.answer))
-                        {
+                        let user_answer = modal_r.inputs.first().map(String::as_str).unwrap_or("");
+                        let mut correct = is_correct(user_answer, &quiz.answer);
+                        let mut deferred = false;
+
+                        if !correct {
                             let (finished, already_answered) = {
                                 let state = state.lock().await;
                                 (state.finished, state.answers.contains(&interaction.user.id))
                             };
                             if finished {
-                                let _ = modal_r
-                                    .interaction
-                                    .create_response(&serenity_ctx, make_msg("置いてかれてる"))
-                                    .await;
+                                send_modal_reply(
+                                    &serenity_ctx,
+                                    &modal_r.interaction,
+                                    deferred,
+                                    "置いてかれてる",
+                                )
+                                .await;
                                 return;
                             }
 
                             if already_answered {
-                                let _ = modal_r
+                                send_modal_reply(
+                                    &serenity_ctx,
+                                    &modal_r.interaction,
+                                    deferred,
+                                    "あ、勘で当てたかwそかそかw",
+                                )
+                                .await;
+                                return;
+                            }
+
+                            if let Some(judge) = &bot_state.llm_judge
+                                && judge.should_evaluate(user_answer)
+                            {
+                                deferred = modal_r
                                     .interaction
-                                    .create_response(
+                                    .defer_ephemeral(&serenity_ctx)
+                                    .await
+                                    .is_ok();
+
+                                if let Ok(judged) =
+                                    judge.judge(&quiz.question, &quiz.answer, user_answer).await
+                                {
+                                    correct = judged;
+                                }
+                            }
+                        }
+
+                        if !correct {
+                            if deferred {
+                                let (finished, already_answered) = {
+                                    let state = state.lock().await;
+                                    (state.finished, state.answers.contains(&interaction.user.id))
+                                };
+                                if finished {
+                                    send_modal_reply(
                                         &serenity_ctx,
-                                        make_msg("あ、勘で当てたかwそかそかw"),
+                                        &modal_r.interaction,
+                                        deferred,
+                                        "置いてかれてる",
                                     )
                                     .await;
-                                return;
+                                    return;
+                                }
+
+                                if already_answered {
+                                    send_modal_reply(
+                                        &serenity_ctx,
+                                        &modal_r.interaction,
+                                        deferred,
+                                        "あ、勘で当てたかwそかそかw",
+                                    )
+                                    .await;
+                                    return;
+                                }
                             }
 
                             if let Err(e) = bot_state
@@ -245,36 +295,40 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
                                 eprintln!("{e:#}");
                             }
 
-                            let _ = modal_r
-                                .interaction
-                                .create_response(
-                                    &serenity_ctx,
-                                    make_msg(
-                                        bot_state
-                                            .assets
-                                            .quiz
-                                            .incorrect_message()
-                                            .unwrap_or(INCORRECT_FB),
-                                    ),
-                                )
-                                .await;
+                            send_modal_reply(
+                                &serenity_ctx,
+                                &modal_r.interaction,
+                                deferred,
+                                bot_state
+                                    .assets
+                                    .quiz
+                                    .incorrect_message()
+                                    .unwrap_or(INCORRECT_FB),
+                            )
+                            .await;
                             return;
                         }
 
                         let mut state = state.lock().await;
                         if state.finished {
-                            let _ = modal_r
-                                .interaction
-                                .create_response(&serenity_ctx, make_msg("置いてかれてる"))
-                                .await;
+                            send_modal_reply(
+                                &serenity_ctx,
+                                &modal_r.interaction,
+                                deferred,
+                                "置いてかれてる",
+                            )
+                            .await;
                             return;
                         }
 
                         if !state.answers.insert(interaction.user.id) {
-                            let _ = modal_r
-                                .interaction
-                                .create_response(&serenity_ctx, make_msg("何回当てるんや"))
-                                .await;
+                            send_modal_reply(
+                                &serenity_ctx,
+                                &modal_r.interaction,
+                                deferred,
+                                "何回当てるんや",
+                            )
+                            .await;
                             return;
                         }
 
@@ -291,19 +345,17 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
                             state.finished = true;
                         }
 
-                        let _ = modal_r
-                            .interaction
-                            .create_response(
-                                &serenity_ctx,
-                                make_msg(
-                                    bot_state
-                                        .assets
-                                        .quiz
-                                        .correct_message()
-                                        .unwrap_or(CORRECT_FB),
-                                ),
-                            )
-                            .await;
+                        send_modal_reply(
+                            &serenity_ctx,
+                            &modal_r.interaction,
+                            deferred,
+                            bot_state
+                                .assets
+                                .quiz
+                                .correct_message()
+                                .unwrap_or(CORRECT_FB),
+                        )
+                        .await;
 
                         let answers_s = make_answers_s(&state.answers);
                         let edit = on_answered(
@@ -353,6 +405,21 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
     });
 
     Ok(())
+}
+
+async fn send_modal_reply(
+    ctx: &serenity::Context,
+    interaction: &serenity::ModalInteraction,
+    deferred: bool,
+    label: impl Into<String>,
+) {
+    if deferred {
+        let _ = interaction
+            .edit_response(ctx, EditInteractionResponse::new().content(label))
+            .await;
+    } else {
+        let _ = interaction.create_response(ctx, make_msg(label)).await;
+    }
 }
 
 fn make_msg(label: impl Into<String>) -> CreateInteractionResponse {
