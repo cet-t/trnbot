@@ -2,6 +2,12 @@ use std::sync::LazyLock;
 
 use scraper::{ElementRef, Html, Selector};
 
+pub(super) struct ParenSpan<'a> {
+    pub start: usize,
+    pub end: usize,
+    pub inner: &'a str,
+}
+
 static ROW_SELECTOR: LazyLock<Selector> =
     LazyLock::new(|| Selector::parse("#detail-table > tbody > tr, #detail-table > tr").unwrap());
 static TH_SELECTOR: LazyLock<Selector> = LazyLock::new(|| Selector::parse("th").unwrap());

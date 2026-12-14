@@ -22,6 +22,7 @@ use serenity::builder::{CreateEmbed, CreateEmbedFooter, EditMessage};
 use tokio::sync::{Mutex, watch};
 
 use crate::quiz_works::common::{BASE_URL, INDEX_RANGE, QuizState, diff_to_colour};
+use crate::quiz_works::matcher::is_correct;
 use crate::quiz_works::types::Quiz;
 use crate::state::BotState;
 
@@ -203,7 +204,11 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
                             _ => return,
                         };
 
-                        if !is_correct(modal_r.inputs.first(), &quiz.answer) {
+                        if !modal_r
+                            .inputs
+                            .first()
+                            .is_some_and(|a| is_correct(a, &quiz.answer))
+                        {
                             let (finished, already_answered) = {
                                 let state = state.lock().await;
                                 (state.finished, state.answers.contains(&interaction.user.id))
@@ -426,13 +431,6 @@ fn make_nquiz_embed(
         .field(diff_n, diff_v, true)
         .field(ans_n, ans_v, false)
         .footer(CreateEmbedFooter::new(url))
-}
-
-fn is_correct(input: Option<&String>, cor: &str) -> bool {
-    input
-        .map(|a| a.trim().to_string())
-        .map(|s| cor == s)
-        .unwrap_or(false)
 }
 
 fn answer_buttons(disabled: bool) -> CreateActionRow {
