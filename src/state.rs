@@ -4,7 +4,7 @@ use anyhow::Context;
 
 use crate::assets::quiz::Quiz;
 use crate::quiz_works::llm_judge::LlmJudge;
-use crate::store::Store;
+use crate::store::{QuizStore, Store};
 
 #[derive(Debug, Clone)]
 pub struct Assets {
@@ -23,6 +23,7 @@ impl Assets {
 pub struct BotState {
     pub assets: Assets,
     pub store: Store,
+    pub quiz_store: QuizStore,
     pub llm_judge: Option<LlmJudge>,
 }
 
@@ -31,6 +32,7 @@ impl BotState {
         Ok(Self {
             assets: Assets::load()?,
             store: Store::load()?,
+            quiz_store: QuizStore::load()?,
             llm_judge: LlmJudge::from_env()?,
         })
     }

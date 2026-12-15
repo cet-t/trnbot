@@ -50,7 +50,7 @@ pub async fn archive(
 ) -> anyhow::Result<()> {
     let timer = Instant::now();
 
-    let channel_id = channel_id.unwrap_or(ctx.channel_id());
+    let channel_id = channel_id.unwrap_or_else(|| ctx.channel_id());
     let download_video = download_video.unwrap_or(Bool::True);
 
     let make_msg = |msg: &str, col: Colour| {

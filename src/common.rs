@@ -14,3 +14,10 @@ pub fn mentioned(msg: &Message, ctx: &Context) -> bool {
     let m = "@とろんぼっと#7879";
     msg.content_safe(ctx).trim().contains(m)
 }
+
+pub fn calcable(msg: &Message, ctx: &Context) -> bool {
+    regex::regex!(
+        r"^\s*\(?\s*-?\d+(?:\.\d+)?\s*\)?(?:\s*[+\-*/]\s*\(?\s*-?\d+(?:\.\d+)?\s*\)?)*\s*=$"
+    )
+    .is_match(msg.content_safe(ctx).trim())
+}

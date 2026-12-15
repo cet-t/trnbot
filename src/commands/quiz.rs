@@ -1,44 +1,49 @@
-use std::sync::Arc;
 use std::time::Duration;
 
 use ::serenity::builder::{
     CreateActionRow, CreateButton, CreateInteractionResponse, CreateInteractionResponseMessage,
     EditInteractionResponse,
 };
-use ::serenity::collector::ComponentInteractionCollector;
-use ::serenity::futures::StreamExt;
 use ::serenity::model::Colour;
-use ::serenity::model::application::ButtonStyle;
-use ::serenity::model::channel::EmbedField;
+use ::serenity::model::application::{ButtonStyle, ComponentInteraction};
 use ::serenity::model::id::UserId;
 use ::serenity::prelude::Mentionable;
 use ::serenity::utils::CreateQuickModal;
-use hashbrown::HashSet;
 use poise::CreateReply;
 use poise::serenity_prelude as serenity;
 use rand::{RngExt, SeedableRng};
 use rand_sfc::Sfc64;
 use seren_ex::Context;
 use serenity::builder::{CreateEmbed, CreateEmbedFooter, EditMessage};
-use tokio::sync::{Mutex, watch};
 
-use crate::quiz_works::common::{BASE_URL, INDEX_RANGE, QuizState, diff_to_colour};
+use crate::quiz_works::common::{BASE_URL, INDEX_RANGE, diff_to_colour};
 use crate::quiz_works::matcher::is_correct;
 use crate::quiz_works::types::Quiz;
 use crate::state::BotState;
+use crate::store::quiz_db::{NewQuizSession, QuizSession, RecordAnswerOutcome};
 
 const BTN_ANSWER: &str = "btn_answer";
 const BTN_CLOSE: &str = "btn_close";
-
-const FIELD_THEME: usize = 0;
-const FIELD_TAG: usize = 1;
-const FIELD_DIFFICULTY: usize = 2;
-const FIELD_ANSWERS: usize = 3;
 
 const MAX_ANSWERS: usize = 3;
 
 const CORRECT_FB: &str = "⭕️";
 const INCORRECT_FB: &str = "❌️";
+
+pub fn is_quiz_button(custom_id: &str) -> bool {
+    matches!(custom_id, BTN_ANSWER | BTN_CLOSE)
+}
+
+pub async fn handle_component_interaction(
+    serenity_ctx: serenity::Context,
+    interaction: ComponentInteraction,
+) -> anyhow::Result<()> {
+    match interaction.data.custom_id.as_str() {
+        BTN_ANSWER => handle_answer_button(&serenity_ctx, &interaction).await,
+        BTN_CLOSE => handle_close_button(&serenity_ctx, &interaction).await,
+        _ => Ok(()),
+    }
+}
 
 #[poise::command(
     slash_command,
@@ -61,15 +66,15 @@ pub async fn quiz_stat(
             let accuracy_s = stat
                 .accuracy()
                 .map(|acc| format!("{acc:.1}% ({}/{total})", stat.correct_count))
-                .unwrap_or("-".to_owned());
+                .unwrap_or_else(|| "-".to_owned());
             let avg_diff_s = stat
                 .avg_correct_difficulty
                 .map(|d| format!("{d:.2} / 5.0"))
-                .unwrap_or("-".to_owned());
+                .unwrap_or_else(|| "-".to_owned());
             let colour = stat
                 .avg_correct_difficulty
                 .map(|d| diff_to_colour(Some(d as f32)))
-                .unwrap_or(Colour::BLURPLE);
+                .unwrap_or_else(|| Colour::BLURPLE);
 
             let embed = CreateEmbed::default()
                 .title("クイズ成績")
@@ -124,27 +129,17 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
         s.join("\n")
     };
 
-    let diff_s = {
-        let v = quiz
-            .difficulty
-            .map(|d| format!("{d:.1}"))
-            .unwrap_or("-".to_owned());
-        format!("{v} / 5.0")
-    };
-
+    let diff_s = format_difficulty(quiz.difficulty);
     let colour_e = diff_to_colour(quiz.difficulty);
+
     let rep_h = ctx
         .send(
             CreateReply::default()
                 .embed(make_nquiz_embed(
-                    &quiz.question,
-                    "",
-                    "タグ",
-                    &tags_s,
-                    "難易度",
-                    &diff_s,
-                    "正解者",
-                    "-",
+                    [&quiz.question, ""],
+                    ["タグ", &tags_s],
+                    ["難易度", &diff_s],
+                    ["正解者", "-"],
                     &url,
                     colour_e,
                 ))
@@ -153,258 +148,275 @@ pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
         .await?;
 
     let msg = rep_h.into_message().await?;
-    let msg_id = msg.id;
 
-    let serenity_ctx = ctx.serenity_context().clone();
-    let fields = Arc::new(msg.embeds.first().map(|e| e.fields.clone()).unwrap());
-    let quiz = Arc::new(quiz);
-    let url = Arc::new(url);
-    let state = Arc::new(Mutex::new(QuizState::new(msg)));
-
-    tokio::spawn(async move {
-        let mut interactions = ComponentInteractionCollector::new(&serenity_ctx)
-            .message_id(msg_id)
-            .stream();
-        let (fin_s, mut fin_r) = watch::channel(false);
-
-        loop {
-            let interaction = tokio::select! {
-                changed = fin_r.changed() => {
-                    if changed.is_err() || *fin_r.borrow() {
-                        break;
-                    }
-                    continue;
-                }
-                item = interactions.next() => match item {
-                    Some(interaction) => interaction,
-                    None => break,
-                }
-            };
-
-            match interaction.data.custom_id.as_str() {
-                BTN_ANSWER => {
-                    let serenity_ctx = serenity_ctx.clone();
-                    let state = Arc::clone(&state);
-                    let fields = Arc::clone(&fields);
-                    let quiz = Arc::clone(&quiz);
-                    let url = Arc::clone(&url);
-                    let fin_s = fin_s.clone();
-
-                    let bot_state = bot_state.clone();
-                    tokio::spawn(async move {
-                        let modal_r = match interaction
-                            .quick_modal(
-                                &serenity_ctx,
-                                CreateQuickModal::new("クイズ")
-                                    .timeout(Duration::from_secs(60))
-                                    .short_field("回答"),
-                            )
-                            .await
-                        {
-                            Ok(Some(r)) => r,
-                            _ => return,
-                        };
-
-                        let user_answer = modal_r.inputs.first().map(String::as_str).unwrap_or("");
-                        let mut correct = is_correct(user_answer, &quiz.answer);
-                        let mut deferred = false;
-
-                        if !correct {
-                            let (finished, already_answered) = {
-                                let state = state.lock().await;
-                                (state.finished, state.answers.contains(&interaction.user.id))
-                            };
-                            if finished {
-                                send_modal_reply(
-                                    &serenity_ctx,
-                                    &modal_r.interaction,
-                                    deferred,
-                                    "置いてかれてる",
-                                )
-                                .await;
-                                return;
-                            }
-
-                            if already_answered {
-                                send_modal_reply(
-                                    &serenity_ctx,
-                                    &modal_r.interaction,
-                                    deferred,
-                                    "あ、勘で当てたかwそかそかw",
-                                )
-                                .await;
-                                return;
-                            }
-
-                            if let Some(judge) = &bot_state.llm_judge
-                                && judge.should_evaluate(user_answer)
-                            {
-                                deferred = modal_r
-                                    .interaction
-                                    .defer_ephemeral(&serenity_ctx)
-                                    .await
-                                    .is_ok();
-
-                                if let Ok(judged) =
-                                    judge.judge(&quiz.question, &quiz.answer, user_answer).await
-                                {
-                                    correct = judged;
-                                }
-                            }
-                        }
-
-                        if !correct {
-                            if deferred {
-                                let (finished, already_answered) = {
-                                    let state = state.lock().await;
-                                    (state.finished, state.answers.contains(&interaction.user.id))
-                                };
-                                if finished {
-                                    send_modal_reply(
-                                        &serenity_ctx,
-                                        &modal_r.interaction,
-                                        deferred,
-                                        "置いてかれてる",
-                                    )
-                                    .await;
-                                    return;
-                                }
-
-                                if already_answered {
-                                    send_modal_reply(
-                                        &serenity_ctx,
-                                        &modal_r.interaction,
-                                        deferred,
-                                        "あ、勘で当てたかwそかそかw",
-                                    )
-                                    .await;
-                                    return;
-                                }
-                            }
-
-                            if let Err(e) = bot_state
-                                .store
-                                .record_quiz_result(
-                                    interaction.user.id,
-                                    index,
-                                    false,
-                                    quiz.difficulty,
-                                )
-                                .await
-                            {
-                                eprintln!("{e:#}");
-                            }
-
-                            send_modal_reply(
-                                &serenity_ctx,
-                                &modal_r.interaction,
-                                deferred,
-                                bot_state
-                                    .assets
-                                    .quiz
-                                    .incorrect_message()
-                                    .unwrap_or(INCORRECT_FB),
-                            )
-                            .await;
-                            return;
-                        }
-
-                        let mut state = state.lock().await;
-                        if state.finished {
-                            send_modal_reply(
-                                &serenity_ctx,
-                                &modal_r.interaction,
-                                deferred,
-                                "置いてかれてる",
-                            )
-                            .await;
-                            return;
-                        }
-
-                        if !state.answers.insert(interaction.user.id) {
-                            send_modal_reply(
-                                &serenity_ctx,
-                                &modal_r.interaction,
-                                deferred,
-                                "何回当てるんや",
-                            )
-                            .await;
-                            return;
-                        }
-
-                        if let Err(e) = bot_state
-                            .store
-                            .record_quiz_result(interaction.user.id, index, true, quiz.difficulty)
-                            .await
-                        {
-                            eprintln!("{e:#}");
-                        }
-
-                        let is_fin = state.answers.len() >= MAX_ANSWERS;
-                        if is_fin {
-                            state.finished = true;
-                        }
-
-                        send_modal_reply(
-                            &serenity_ctx,
-                            &modal_r.interaction,
-                            deferred,
-                            bot_state
-                                .assets
-                                .quiz
-                                .correct_message()
-                                .unwrap_or(CORRECT_FB),
-                        )
-                        .await;
-
-                        let answers_s = make_answers_s(&state.answers);
-                        let edit = on_answered(
-                            colour_e,
-                            Some(&answers_s),
-                            &fields,
-                            &url,
-                            &quiz.answer,
-                            is_fin,
-                        );
-
-                        let _ = state.msg.edit(&serenity_ctx, edit).await;
-
-                        if is_fin {
-                            let _ = fin_s.send(true);
-                        }
-                    });
-                }
-                BTN_CLOSE => {
-                    let _ = interaction
-                        .create_response(&serenity_ctx, CreateInteractionResponse::Acknowledge)
-                        .await;
-
-                    let mut state = state.lock().await;
-                    if state.finished {
-                        break;
-                    }
-                    state.finished = true;
-
-                    let answers_s = make_answers_s(&state.answers);
-                    let edit = on_answered(
-                        colour_e,
-                        Some(&answers_s),
-                        &fields,
-                        &url,
-                        &quiz.answer,
-                        true,
-                    );
-                    let _ = state.msg.edit(&serenity_ctx, edit).await;
-
-                    let _ = fin_s.send(true);
-                    break;
-                }
-                _ => {}
-            }
-        }
-    });
+    bot_state
+        .quiz_store
+        .create_session(NewQuizSession {
+            message_id: msg.id,
+            channel_id: msg.channel_id,
+            quiz_id: index,
+            question: quiz.question,
+            answer: quiz.answer,
+            tags_text: tags_s,
+            difficulty: quiz.difficulty,
+            url,
+        })
+        .await?;
 
     Ok(())
+}
+
+async fn handle_answer_button(
+    serenity_ctx: &serenity::Context,
+    interaction: &ComponentInteraction,
+) -> anyhow::Result<()> {
+    let bot_state = BotState::from_serenity(serenity_ctx).await?;
+    let msg_id = interaction.message.id;
+
+    let Some(session) = bot_state.quiz_store.load_session(msg_id).await? else {
+        let _ = interaction
+            .create_response(
+                serenity_ctx,
+                make_msg("このクイズは終了したか、再起動前のため回答できません。"),
+            )
+            .await;
+        return Ok(());
+    };
+
+    if session.finished {
+        let _ = interaction
+            .create_response(serenity_ctx, make_msg("置いてかれてる"))
+            .await;
+        return Ok(());
+    }
+
+    let modal_r = match interaction
+        .quick_modal(
+            serenity_ctx,
+            CreateQuickModal::new("クイズ")
+                .timeout(Duration::from_secs(60))
+                .short_field("回答"),
+        )
+        .await
+    {
+        Ok(Some(r)) => r,
+        _ => return Ok(()),
+    };
+
+    let user_answer = modal_r
+        .inputs
+        .first()
+        .map(String::as_str)
+        .unwrap_or_default();
+    let mut correct = is_correct(user_answer, &session.answer);
+    let mut deferred = false;
+
+    if !correct {
+        if check_early_stop(
+            serenity_ctx,
+            &bot_state,
+            msg_id,
+            interaction.user.id,
+            &modal_r.interaction,
+            deferred,
+        )
+        .await?
+        {
+            return Ok(());
+        }
+
+        if let Some(judge) = &bot_state.llm_judge
+            && judge.should_evaluate(user_answer)
+        {
+            deferred = modal_r
+                .interaction
+                .defer_ephemeral(serenity_ctx)
+                .await
+                .is_ok();
+
+            if let Ok(judged) = judge
+                .judge(&session.question, &session.answer, user_answer)
+                .await
+            {
+                correct = judged;
+            }
+        }
+    }
+
+    if !correct {
+        if deferred
+            && check_early_stop(
+                serenity_ctx,
+                &bot_state,
+                msg_id,
+                interaction.user.id,
+                &modal_r.interaction,
+                deferred,
+            )
+            .await?
+        {
+            return Ok(());
+        }
+
+        if let Err(e) = bot_state
+            .store
+            .record_quiz_result(
+                interaction.user.id,
+                session.quiz_id,
+                false,
+                session.difficulty,
+            )
+            .await
+        {
+            eprintln!("{e:#}");
+        }
+
+        send_modal_reply(
+            serenity_ctx,
+            &modal_r.interaction,
+            deferred,
+            bot_state
+                .assets
+                .quiz
+                .incorrect_message()
+                .unwrap_or(INCORRECT_FB),
+        )
+        .await;
+        return Ok(());
+    }
+
+    let msg_lock = bot_state.quiz_store.message_lock(msg_id);
+    let result = async {
+        let _guard = msg_lock.lock().await;
+        let outcome = bot_state
+            .quiz_store
+            .record_correct_answer(msg_id, interaction.user.id, MAX_ANSWERS)
+            .await?;
+
+        match outcome {
+            RecordAnswerOutcome::NotFound | RecordAnswerOutcome::Finished => {
+                send_modal_reply(
+                    serenity_ctx,
+                    &modal_r.interaction,
+                    deferred,
+                    "置いてかれてる",
+                )
+                .await;
+            }
+            RecordAnswerOutcome::AlreadyAnswered => {
+                send_modal_reply(
+                    serenity_ctx,
+                    &modal_r.interaction,
+                    deferred,
+                    "何回当てるんや",
+                )
+                .await;
+            }
+            RecordAnswerOutcome::Recorded { answers, is_fin } => {
+                if let Err(e) = bot_state
+                    .store
+                    .record_quiz_result(
+                        interaction.user.id,
+                        session.quiz_id,
+                        true,
+                        session.difficulty,
+                    )
+                    .await
+                {
+                    eprintln!("{e:#}");
+                }
+
+                send_modal_reply(
+                    serenity_ctx,
+                    &modal_r.interaction,
+                    deferred,
+                    bot_state
+                        .assets
+                        .quiz
+                        .correct_message()
+                        .unwrap_or(CORRECT_FB),
+                )
+                .await;
+
+                let edit = build_quiz_edit(&session, &answers, is_fin);
+                let _ = interaction
+                    .channel_id
+                    .edit_message(serenity_ctx, msg_id, edit)
+                    .await;
+            }
+        }
+
+        Ok::<(), anyhow::Error>(())
+    }
+    .await;
+    bot_state.quiz_store.cleanup_message_lock(msg_id, &msg_lock);
+    result
+}
+
+async fn handle_close_button(
+    serenity_ctx: &serenity::Context,
+    interaction: &ComponentInteraction,
+) -> anyhow::Result<()> {
+    let bot_state = BotState::from_serenity(serenity_ctx).await?;
+    let msg_id = interaction.message.id;
+
+    let Some(session) = bot_state.quiz_store.load_session(msg_id).await? else {
+        let _ = interaction
+            .create_response(serenity_ctx, make_msg("終わったか動いてないかの2択"))
+            .await;
+        return Ok(());
+    };
+
+    let _ = interaction
+        .create_response(serenity_ctx, CreateInteractionResponse::Acknowledge)
+        .await;
+
+    let msg_lock = bot_state.quiz_store.message_lock(msg_id);
+    let result = async {
+        let _guard = msg_lock.lock().await;
+        if let Some(answers) = bot_state.quiz_store.finish_session(msg_id).await? {
+            let edit = build_quiz_edit(&session, &answers, true);
+            let _ = interaction
+                .channel_id
+                .edit_message(serenity_ctx, msg_id, edit)
+                .await;
+        }
+        anyhow::Ok(())
+    }
+    .await;
+    bot_state.quiz_store.cleanup_message_lock(msg_id, &msg_lock);
+    result
+}
+
+async fn check_early_stop(
+    serenity_ctx: &serenity::Context,
+    bot_state: &BotState,
+    msg_id: serenity::MessageId,
+    user_id: UserId,
+    modal_interaction: &serenity::ModalInteraction,
+    deferred: bool,
+) -> anyhow::Result<bool> {
+    match bot_state.quiz_store.load_status(msg_id, user_id).await? {
+        None => {
+            send_modal_reply(serenity_ctx, modal_interaction, deferred, "置いてかれてる").await;
+            Ok(true)
+        }
+        Some(status) if status.finished => {
+            send_modal_reply(serenity_ctx, modal_interaction, deferred, "置いてかれてる").await;
+            Ok(true)
+        }
+        Some(status) if status.already_answered => {
+            send_modal_reply(
+                serenity_ctx,
+                modal_interaction,
+                deferred,
+                "あ、勘で当てたかwそかそかw",
+            )
+            .await;
+            Ok(true)
+        }
+        Some(_) => Ok(false),
+    }
 }
 
 async fn send_modal_reply(
@@ -430,7 +442,14 @@ fn make_msg(label: impl Into<String>) -> CreateInteractionResponse {
     )
 }
 
-fn make_answers_s(answers: &HashSet<UserId>) -> String {
+fn format_difficulty(difficulty: Option<f32>) -> String {
+    let v = difficulty
+        .map(|d| format!("{d:.1}"))
+        .unwrap_or_else(|| "-".to_owned());
+    format!("{v} / 5.0")
+}
+
+fn make_answers_s(answers: &[UserId]) -> String {
     if answers.is_empty() {
         return "-".to_owned();
     }
@@ -441,34 +460,22 @@ fn make_answers_s(answers: &HashSet<UserId>) -> String {
     s.join("\n")
 }
 
-fn on_answered(
-    colour_e: Colour,
-    answers_s: Option<&str>,
-    fields: &[EmbedField],
-    url: &str,
-    answer: &str,
-    is_fin: bool,
-) -> EditMessage {
-    let theme = fields.get(FIELD_THEME).unwrap();
-    let tags = fields.get(FIELD_TAG).unwrap();
-    let diff = fields.get(FIELD_DIFFICULTY).unwrap();
-    let answers = fields.get(FIELD_ANSWERS).unwrap();
+fn build_quiz_edit(session: &QuizSession, answers: &[UserId], is_fin: bool) -> EditMessage {
+    let colour_e = diff_to_colour(session.difficulty);
+    let diff_s = format_difficulty(session.difficulty);
+    let answers_s = make_answers_s(answers);
 
     let embed = make_nquiz_embed(
-        &theme.name,
-        &theme.value,
-        &tags.name,
-        &tags.value,
-        &diff.name,
-        &diff.value,
-        &answers.name,
-        answers_s.unwrap_or(&answers.value),
-        url,
+        [&session.question, ""],
+        ["タグ", &session.tags_text],
+        ["難易度", &diff_s],
+        ["正解者", &answers_s],
+        &session.url,
         colour_e,
     );
 
     let embed = if is_fin {
-        embed.field("答え", format!("||{answer}||"), false)
+        embed.field("答え", format!("||{}||", session.answer), false)
     } else {
         embed
     };
@@ -480,23 +487,19 @@ fn on_answered(
 
 #[allow(clippy::too_many_arguments)]
 fn make_nquiz_embed(
-    theme_n: &str,
-    theme_v: &str,
-    tags_n: &str,
-    tags_v: &str,
-    diff_n: &str,
-    diff_v: &str,
-    ans_n: &str,
-    ans_v: &str,
+    theme: [&str; 2],
+    tags: [&str; 2],
+    diff: [&str; 2],
+    ans: [&str; 2],
     url: &str,
     colour: Colour,
 ) -> CreateEmbed {
     CreateEmbed::default()
         .colour(colour)
-        .field(theme_n, theme_v, false)
-        .field(tags_n, tags_v, true)
-        .field(diff_n, diff_v, true)
-        .field(ans_n, ans_v, false)
+        .field(theme[0], theme[1], false)
+        .field(tags[0], tags[1], true)
+        .field(diff[0], diff[1], true)
+        .field(ans[0], ans[1], false)
         .footer(CreateEmbedFooter::new(url))
 }
 

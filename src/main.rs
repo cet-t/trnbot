@@ -12,6 +12,7 @@ mod handlers;
 mod quiz_works;
 mod state;
 mod store;
+mod string_calculator;
 mod zipper;
 
 #[tokio::main]
@@ -60,7 +61,10 @@ async fn main() -> anyhow::Result<()> {
     let start_result = client.start().await;
     shutdown_handle.abort();
 
-    state.store.checkpoint().await?;
+    let store_cp = state.store.checkpoint().await;
+    let quiz_cp = state.quiz_store.checkpoint().await;
+    store_cp?;
+    quiz_cp?;
 
     start_result?;
 
