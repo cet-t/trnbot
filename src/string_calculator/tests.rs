@@ -1,4 +1,7 @@
-use crate::string_calculator::{lexer::Lexer, parser::Parser, token::Token::*};
+use crate::string_calculator::{
+    lexer::{Lexer, LexerToken::*},
+    parser::TokenParser,
+};
 
 #[test]
 fn test_lexer() {
@@ -20,18 +23,18 @@ fn test_lexer() {
 
     let mut lexer = Lexer::new(input);
 
-    let actual_tokens = lexer.get_tokens();
+    let actual_tokens = lexer.get_tokens().unwrap();
 
     assert_eq!(actual_tokens, expected_tokens);
 }
 
-fn parse(input: &str) -> f64 {
+fn parse(input: &str) -> Option<f64> {
     let mut lexer = Lexer::new(input);
-    let binding = lexer.get_tokens();
+    let binding = lexer.get_tokens().unwrap();
 
-    let mut parser = Parser::new(&binding);
+    let mut parser = TokenParser::new(&binding);
 
-    parser.parse_expression()
+    parser.parse_expression().ok()
 }
 
 #[test]
@@ -48,6 +51,6 @@ fn test_parser() {
     let expected_answers = [28.2, -353.0, 20.0, 321.0, 255.0, 1.0];
 
     for (input, expected_answer) in inputs.iter().zip(expected_answers.iter()) {
-        assert_eq!(expected_answer, &parse(input));
+        assert_eq!(expected_answer, &parse(input).unwrap());
     }
 }

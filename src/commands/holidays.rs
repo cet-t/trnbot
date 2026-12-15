@@ -3,10 +3,15 @@ use std::str::FromStr;
 use chrono::{Datelike, Local};
 use poise::CreateReply;
 use seren_ex::Context;
+use serenity::builder::CreateEmbed;
 
 const URL: &str = "https://holidays-jp.github.io/api/v1/date.csv";
 
-#[poise::command(slash_command, name_localized("ja", "残りの祝日"))]
+#[poise::command(
+    slash_command,
+    name_localized("ja", "残りの祝日"),
+    description_localized("ja", "現実を見よう")
+)]
 pub async fn remain_holidays(ctx: Context<'_>) -> anyhow::Result<()> {
     let response = reqwest::get(URL).await?;
     let csv = response.text().await?;
@@ -28,12 +33,18 @@ pub async fn remain_holidays(ctx: Context<'_>) -> anyhow::Result<()> {
     let s: Vec<_> = holidays
         .map(|(date, name)| format!("{}: {name}", date.format("%Y/%m/%d")))
         .collect();
-    ctx.send(CreateReply::default().content(if s.is_empty() {
-        "祝日なし、地獄確定".to_owned()
+
+    let reply = if s.is_empty() {
+        CreateReply::default().embed(
+            CreateEmbed::default()
+                .title(format!("{}年", now.year()))
+                .description(s.join("\n")),
+        )
     } else {
-        s.join("\n")
-    }))
-    .await?;
+        CreateReply::default().content("祝日なし、地獄確定".to_owned())
+    };
+
+    ctx.send(reply).await?;
 
     Ok(())
 }

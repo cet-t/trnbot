@@ -1,7 +1,19 @@
 use std::iter::Peekable;
 use std::str::Chars;
 
-use crate::string_calculator::token::Token;
+#[derive(Debug, PartialEq, Clone)]
+pub enum LexerToken {
+    Number(f64),
+    Plus,
+    Minus,
+    Multiply,
+    Divide,
+    Power,
+    Remain,
+    LeftParen,
+    RightParen,
+    Eof,
+}
 
 pub struct Lexer<'a> {
     input: Peekable<Chars<'a>>,
@@ -17,8 +29,8 @@ impl<'a> Lexer<'a> {
         }
     }
 
-    fn next_token(&mut self) -> Token {
-        match self.input.next() {
+    fn next_token(&mut self) -> anyhow::Result<LexerToken> {
+        let r = match self.input.next() {
             Some(c) => match c {
                 '0'..='9' => {
                     let mut num_str = c.to_string();
@@ -29,34 +41,35 @@ impl<'a> Lexer<'a> {
                             break;
                         }
                     }
-                    Token::Number(num_str.parse::<f64>().unwrap())
+                    LexerToken::Number(num_str.parse::<f64>().unwrap())
                 }
-                '+' => Token::Plus,
-                '-' => Token::Minus,
-                '*' => Token::Multiply,
-                '/' => Token::Divide,
-                '^' => Token::Power,
-                '%' => Token::Remain,
-                '(' => Token::LeftParen,
-                ')' => Token::RightParen,
-                _ => panic!("Invalid character: {}", c),
+                '+' => LexerToken::Plus,
+                '-' => LexerToken::Minus,
+                '*' => LexerToken::Multiply,
+                '/' => LexerToken::Divide,
+                '^' => LexerToken::Power,
+                '%' => LexerToken::Remain,
+                '(' => LexerToken::LeftParen,
+                ')' => LexerToken::RightParen,
+                _ => anyhow::bail!("Invalid character: {}", c),
             },
-            None => Token::Eof,
-        }
+            None => LexerToken::Eof,
+        };
+        Ok(r)
     }
 
-    pub fn get_tokens(&mut self) -> Vec<Token> {
+    pub fn get_tokens(&mut self) -> Option<Vec<LexerToken>> {
         let mut tokens = Vec::new();
 
         loop {
-            let token = self.next_token();
-            if token != Token::Eof {
+            let token = self.next_token().ok()?;
+            if token != LexerToken::Eof {
                 tokens.push(token);
             } else {
                 break;
             }
         }
 
-        tokens
+        Some(tokens)
     }
 }

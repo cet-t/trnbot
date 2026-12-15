@@ -3,8 +3,7 @@ use serenity::{client::FullEvent, model::application::Interaction, prelude::Cont
 
 use crate::commands::quiz;
 use crate::common::{calcable, is_me, mentioned};
-use crate::string_calculator::lexer::Lexer;
-use crate::string_calculator::parser::Parser;
+use crate::string_calculator::parser::TokenParser;
 
 pub async fn event_handler(ctx: &Context, event_type: &FullEvent) -> anyhow::Result<()> {
     match event_type {
@@ -16,17 +15,11 @@ pub async fn event_handler(ctx: &Context, event_type: &FullEvent) -> anyhow::Res
                 .await?;
         }
         FullEvent::Message { new_message }
-            if !is_me(new_message.author.id) && calcable(new_message, ctx) =>
+            if !is_me(new_message.author.id)
+                && let Some(binding) = calcable(new_message, ctx) =>
         {
-            fn parse(input: &str) -> f64 {
-                let mut lexer = Lexer::new(input);
-                let binding = lexer.get_tokens();
-                let mut parser = Parser::new(&binding);
-                parser.parse_expression()
-            }
-
-            let content = new_message.content_safe(ctx);
-            let res = parse(&content[0..(content.len() - 1)]);
+            let mut parser = TokenParser::new(&binding);
+            let res = parser.parse_expression()?;
             new_message.reply(&ctx, format!("{res}")).await?;
         }
         FullEvent::InteractionCreate {

@@ -3062,7 +3062,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "chrono",
- "derivative",
  "discord-archiver",
  "dotenvy",
  "fileserver",
@@ -3070,7 +3069,6 @@ dependencies = [
  "poise 0.7.1",
  "rand 0.10.5",
  "rand_sfc",
- "regex",
  "reqwest 0.13.5",
  "rusqlite",
  "scraper",
