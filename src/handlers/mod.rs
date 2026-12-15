@@ -1,3 +1,5 @@
+use rand::seq::IndexedRandom;
+use rand_sfc::Sfc32;
 use serenity::model::channel::ReactionType;
 use serenity::{client::FullEvent, model::application::Interaction, prelude::Context};
 
@@ -5,14 +7,22 @@ use crate::commands::quiz;
 use crate::common::{calcable, is_me, mentioned};
 use crate::string_calculator::parser::TokenParser;
 
+const REACTIONS: &[&str] = &[
+    "❤️", "🤔", "🤣", "👀", "👍", "✅", "🤪", "😭", "😘", "💩", "🫂",
+];
+
 pub async fn event_handler(ctx: &Context, event_type: &FullEvent) -> anyhow::Result<()> {
     match event_type {
         FullEvent::Message { new_message }
             if !is_me(new_message.author.id) && mentioned(new_message, ctx) =>
         {
-            new_message
-                .react(&ctx.http, ReactionType::Unicode("❤️".to_owned()))
-                .await?;
+            let mut rng: Sfc32 = rand::make_rng::<Sfc32>();
+
+            if let Some(reaction) = REACTIONS.choose(&mut rng) {
+                new_message
+                    .react(&ctx.http, ReactionType::Unicode(reaction.to_string()))
+                    .await?;
+            }
         }
         FullEvent::Message { new_message }
             if !is_me(new_message.author.id)

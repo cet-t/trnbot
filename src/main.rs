@@ -1,7 +1,10 @@
 use std::sync::Arc;
 
 use seren_ex::{CommandRegistration, FrameworkConfig, SetupOptions, StartOptions, token};
-use serenity::{model::id::UserId, prelude::GatewayIntents};
+use serenity::{
+    model::{id::UserId, user::OnlineStatus},
+    prelude::GatewayIntents,
+};
 
 use crate::{handlers::event_handler, state::BotState};
 
@@ -46,7 +49,14 @@ async fn main() -> anyhow::Result<()> {
                 registration: CommandRegistration::Global,
                 log_ready: true,
                 custom: None,
-            },
+            }
+            .setup(|ctx, _ready, _fw| {
+                Box::pin(async move {
+                    ctx.set_presence(None, OnlineStatus::DoNotDisturb);
+
+                    Ok(())
+                })
+            }),
         },
     })?
     .type_map_insert::<BotState>(Arc::clone(&state))
