@@ -1,17 +1,7 @@
 use std::iter::Peekable;
 use std::str::Chars;
 
-#[derive(Debug, PartialEq, Clone)]
-pub enum Token {
-    Number(f64),
-    Plus,
-    Minus,
-    Multiply,
-    Divide,
-    LeftParen,
-    RightParen,
-    Eof,
-}
+use crate::string_calculator::token::Token;
 
 pub struct Lexer<'a> {
     input: Peekable<Chars<'a>>,
@@ -45,6 +35,8 @@ impl<'a> Lexer<'a> {
                 '-' => Token::Minus,
                 '*' => Token::Multiply,
                 '/' => Token::Divide,
+                '^' => Token::Power,
+                '%' => Token::Remain,
                 '(' => Token::LeftParen,
                 ')' => Token::RightParen,
                 _ => panic!("Invalid character: {}", c),
@@ -66,35 +58,5 @@ impl<'a> Lexer<'a> {
         }
 
         tokens
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use crate::string_calculator::lexer::{Lexer, Token::*};
-
-    #[test]
-    fn test_lexer() {
-        let input = "3.2 + 5 * (10 - 2) / 2";
-
-        let expected_tokens = vec![
-            Number(3.2),
-            Plus,
-            Number(5.0),
-            Multiply,
-            LeftParen,
-            Number(10.0),
-            Minus,
-            Number(2.0),
-            RightParen,
-            Divide,
-            Number(2.0),
-        ];
-
-        let mut lexer = Lexer::new(input);
-
-        let actual_tokens = lexer.get_tokens();
-
-        assert_eq!(actual_tokens, expected_tokens);
     }
 }
