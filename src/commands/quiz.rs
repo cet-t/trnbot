@@ -14,6 +14,7 @@ use poise::serenity_prelude as serenity;
 use rand::{RngExt, SeedableRng};
 use rand_sfc::Sfc64;
 use seren_ex::Context;
+use seren_ex::toolkit::Bool;
 use serenity::builder::{CreateEmbed, CreateEmbedFooter, EditMessage};
 
 use crate::quiz_works::common::{BASE_URL, INDEX_RANGE, diff_to_colour};
@@ -53,10 +54,15 @@ pub async fn handle_component_interaction(
 pub async fn quiz_stat(
     ctx: Context<'_>,
     #[name_localized("ja", "ユーザー")]
-    #[description_localized("ja", "成績を確認するユーザー（既定値は自分）")]
+    #[description_localized("ja", "成績を確認するユーザー(既定値は自分)")]
     user_id: Option<UserId>,
+    #[name_localized("ja", "自分だけ見る")]
+    #[description_localized("ja", "一時メッセージとして送信(既定値は\"はい\")")]
+    hidden: Option<Bool>,
 ) -> anyhow::Result<()> {
     let target_id = user_id.unwrap_or_else(|| ctx.author().id);
+    let hidden = hidden.unwrap_or(Bool::True).get();
+
     let bot_state = BotState::from_ctx(ctx).await?;
     let stat = bot_state.store.load_quiz_data(target_id).await?;
 
@@ -77,7 +83,6 @@ pub async fn quiz_stat(
                 .unwrap_or_else(|| Colour::BLURPLE);
 
             let embed = CreateEmbed::default()
-                .title("クイズ成績")
                 .colour(colour)
                 .field("ユーザー", target_id.mention().to_string(), false)
                 .field("正解数", format!("{} 回", stat.correct_count), true)
@@ -93,13 +98,17 @@ pub async fn quiz_stat(
             // }
         }
         _ => CreateEmbed::default()
-            .title("クイズ成績")
             .colour(Colour::DARK_GREY)
             .field("ユーザー", target_id.mention().to_string(), false)
             .description("まだクイズの回答記録がありません。"),
     };
 
-    ctx.send(CreateReply::default().embed(embed)).await?;
+    ctx.send(
+        CreateReply::default()
+            .embed(embed.title("クイズ戦績"))
+            .ephemeral(hidden),
+    )
+    .await?;
 
     Ok(())
 }
@@ -346,7 +355,7 @@ async fn handle_answer_button(
             }
         }
 
-        Ok::<(), anyhow::Error>(())
+        anyhow::Ok(())
     }
     .await;
     bot_state.quiz_store.cleanup_message_lock(msg_id, &msg_lock);

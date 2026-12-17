@@ -9,9 +9,12 @@ use seren_ex::{Context, reply};
 )]
 pub async fn ndm(
     ctx: Context<'_>,
-    #[description_localized("ja", "サイコロの数")] n: u8,
-    #[description_localized("ja", "面の数")] m: u16,
+    #[description_localized("ja", "サイコロの数(1 ~ 2^8-1)")] n: u8,
+    #[description_localized("ja", "面の数(1 ~ 2^6-1)")] m: u16,
 ) -> anyhow::Result<()> {
+    let n = n.max(1);
+    let m = m.max(1);
+
     let user = ctx.author();
 
     let mut rng = {
@@ -23,7 +26,7 @@ pub async fn ndm(
 
     let out = {
         let values = Vec::from_fn(n as usize, |_| {
-            let n = rng.random_range(1..(m as i64));
+            let n = rng.random_range(1..=(m as i64));
             format!("`{n}`")
         });
 

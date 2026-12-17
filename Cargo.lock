@@ -2447,7 +2447,7 @@ dependencies = [
 [[package]]
 name = "seren-ex"
 version = "1.0.0-pre.1"
-source = "git+https://github.com/cet-t/seren-ex#13a27a44dbfd0cbb3f5f91fe7705beb22fcafa73"
+source = "git+https://github.com/cet-t/seren-ex?rev=35b2b33#35b2b33c42d524a5ed4a25d1ce27b2785bf828ea"
 dependencies = [
  "anyhow",
  "bitflags2",
