@@ -118,16 +118,22 @@ pub async fn quiz_stat(
     name_localized("ja", "クイズ"),
     description_localized("ja", "ふつうのクイズ")
 )]
-pub async fn quiz_normal(ctx: Context<'_>) -> anyhow::Result<()> {
-    let mut rng = {
-        let id = ctx.author().id.get();
-        let now = chrono::Utc::now().timestamp_millis() as u64;
-        Sfc64::seed_from_u64(id.wrapping_mul(now))
-    };
-
+pub async fn quiz_normal(
+    ctx: Context<'_>,
+    #[name_localized("ja", "番号")]
+    #[description_localized("ja", "1 ~ 19344")]
+    index: Option<u16>,
+) -> anyhow::Result<()> {
     let bot_state = BotState::from_ctx(ctx).await?;
 
-    let index = rng.random_range(INDEX_RANGE);
+    let index = index.map(|i| i as i64).unwrap_or_else(|| {
+        let mut rng = {
+            let id = ctx.author().id.get();
+            let now = chrono::Utc::now().timestamp_millis() as u64;
+            Sfc64::seed_from_u64(id.wrapping_mul(now))
+        };
+        rng.random_range(INDEX_RANGE)
+    });
     let url = format!("{BASE_URL}/{index}");
     let response = reqwest::get(&url).await?;
     let text = response.text().await?;
