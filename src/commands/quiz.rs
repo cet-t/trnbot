@@ -16,6 +16,7 @@ use rand_sfc::Sfc64;
 use seren_ex::Context;
 use seren_ex::toolkit::Bool;
 use serenity::builder::{CreateEmbed, CreateEmbedFooter, EditMessage};
+use thousands::Separable;
 
 use crate::quiz_works::common::{BASE_URL, INDEX_RANGE, diff_to_colour};
 use crate::quiz_works::matcher::is_correct;
@@ -26,7 +27,7 @@ use crate::store::quiz_db::{NewQuizSession, QuizSession, RecordAnswerOutcome};
 const BTN_ANSWER: &str = "btn_answer";
 const BTN_CLOSE: &str = "btn_close";
 
-const MAX_ANSWERS: usize = 3;
+const MAX_ANSWERS: usize = 5;
 
 const CORRECT_FB: &str = "⭕️";
 const INCORRECT_FB: &str = "❌️";
@@ -82,20 +83,13 @@ pub async fn quiz_stat(
                 .map(|d| diff_to_colour(Some(d as f32)))
                 .unwrap_or_else(|| Colour::BLURPLE);
 
-            let embed = CreateEmbed::default()
+            CreateEmbed::default()
                 .colour(colour)
                 .field("ユーザー", target_id.mention().to_string(), false)
                 .field("正解数", format!("{} 回", stat.correct_count), true)
                 .field("不正解数", format!("{} 回", stat.incorrect_count), true)
                 .field("正答率", accuracy_s, true)
-                .field("正解平均難易度", avg_diff_s, true);
-
-            // プライバシー保護でいったんなし
-            // if let Some(ts) = stat.last_answered_at {
-            //     embed.field("最終回答", format!("<t:{ts}:R>"), true)
-            // } else {
-            embed
-            // }
+                .field("正解平均難易度", avg_diff_s, true)
         }
         _ => CreateEmbed::default()
             .colour(Colour::DARK_GREY)
@@ -106,6 +100,81 @@ pub async fn quiz_stat(
     ctx.send(
         CreateReply::default()
             .embed(embed.title("クイズ戦績"))
+            .ephemeral(hidden),
+    )
+    .await?;
+
+    Ok(())
+}
+
+#[poise::command(
+    slash_command,
+    owners_only,
+    name_localized("ja", "クイズランキング"),
+    description_localized("ja", "クイズのランキングを確認")
+)]
+pub async fn quiz_leaderboard(
+    ctx: Context<'_>,
+    #[name_localized("ja", "自分だけ見る")]
+    #[description_localized("ja", "一時メッセージとして送信(既定値は\"はい\")")]
+    hidden: Option<Bool>,
+) -> anyhow::Result<()> {
+    let hidden = hidden.unwrap_or(Bool::True).get();
+    if hidden {
+        ctx.defer_ephemeral().await?;
+    } else {
+        ctx.defer().await?;
+    }
+
+    let state = BotState::from_serenity(ctx.serenity_context()).await?;
+    let store = state.store.load_user_store().await?;
+
+    let guild_id = ctx.guild_id();
+
+    let users: Vec<_> = {
+        let mut users = Vec::new();
+        for (id, user) in store.users() {
+            users.push((id.to_owned(), user.quiz.clone()));
+        }
+
+        users.sort_by_key(|(_, data)| data.score());
+        users.reverse();
+
+        let mut out = Vec::with_capacity(users.len());
+
+        for (i, (id, data)) in users.into_iter().enumerate() {
+            let is_member = match guild_id {
+                Some(guild_id) => ctx.http().get_member(guild_id, id).await.is_ok(),
+                None => false,
+            };
+
+            let name = if is_member {
+                id.to_user(ctx).await.map(|u| u.name)
+            } else {
+                id.to_user(ctx).await.map(|u| {
+                    let name: Vec<_> = u.name.chars().collect();
+                    format!(
+                        "{}..{}",
+                        name.first().unwrap_or(&'*'),
+                        name.last().unwrap_or(&'*')
+                    )
+                })
+            };
+
+            let s = format!(
+                "{:>2}. {}: {}",
+                i + 1,
+                name.unwrap_or_else(|_| "*..*".to_owned()),
+                data.score().separate_with_commas()
+            );
+            out.push(s);
+        }
+        out
+    };
+
+    ctx.send(
+        CreateReply::default()
+            .content(format!("クイズランキング\n```\n{}\n```", users.join("\n")))
             .ephemeral(hidden),
     )
     .await?;
@@ -240,7 +309,7 @@ async fn handle_answer_button(
             return Ok(());
         }
 
-        if let Some(judge) = &bot_state.llm_judge
+        if let Some(judge) = bot_state.llm_judge.as_ref()
             && judge.should_evaluate(user_answer)
         {
             deferred = modal_r
@@ -273,7 +342,7 @@ async fn handle_answer_button(
             return Ok(());
         }
 
-        if let Err(e) = bot_state
+        let _ = bot_state
             .store
             .record_quiz_result(
                 interaction.user.id,
@@ -281,10 +350,7 @@ async fn handle_answer_button(
                 false,
                 session.difficulty,
             )
-            .await
-        {
-            eprintln!("{e:#}");
-        }
+            .await;
 
         send_modal_reply(
             serenity_ctx,
@@ -297,6 +363,7 @@ async fn handle_answer_button(
                 .unwrap_or(INCORRECT_FB),
         )
         .await;
+
         return Ok(());
     }
 
@@ -328,7 +395,7 @@ async fn handle_answer_button(
                 .await;
             }
             RecordAnswerOutcome::Recorded { answers, is_fin } => {
-                if let Err(e) = bot_state
+                let _ = bot_state
                     .store
                     .record_quiz_result(
                         interaction.user.id,
@@ -336,10 +403,7 @@ async fn handle_answer_button(
                         true,
                         session.difficulty,
                     )
-                    .await
-                {
-                    eprintln!("{e:#}");
-                }
+                    .await;
 
                 send_modal_reply(
                     serenity_ctx,
@@ -361,9 +425,10 @@ async fn handle_answer_button(
             }
         }
 
-        anyhow::Ok(())
+        Ok(())
     }
     .await;
+
     bot_state.quiz_store.cleanup_message_lock(msg_id, &msg_lock);
     result
 }
@@ -396,9 +461,10 @@ async fn handle_close_button(
                 .edit_message(serenity_ctx, msg_id, edit)
                 .await;
         }
-        anyhow::Ok(())
+        Ok(())
     }
     .await;
+
     bot_state.quiz_store.cleanup_message_lock(msg_id, &msg_lock);
     result
 }

@@ -1,6 +1,6 @@
-use std::sync::Arc;
+use std::{collections::HashSet, env, sync::Arc};
 
-use seren_ex::{CommandRegistration, FrameworkConfig, SetupOptions, StartOptions, token};
+use seren_ex::{CommandRegistration, FrameworkConfig, SetupOptions, StartOptions};
 use serenity::{
     model::{id::UserId, user::OnlineStatus},
     prelude::GatewayIntents,
@@ -11,12 +11,21 @@ use crate::{handlers::event_handler, state::BotState};
 mod assets;
 mod commands;
 mod common;
+mod exchanger;
 mod handlers;
 mod quiz_works;
 mod state;
 mod store;
 mod string_calculator;
 mod zipper;
+
+fn load_owners() -> anyhow::Result<HashSet<UserId>> {
+    Ok(env::var("OWNERS")?
+        .split(',')
+        .map(str::parse)
+        .filter_map(Result::ok)
+        .collect())
+}
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -36,11 +45,7 @@ async fn main() -> anyhow::Result<()> {
                 event_handler: |fw, evt| {
                     Box::pin(async move { event_handler(fw.serenity_context, evt).await })
                 },
-                owners: token!("OWNERS")?
-                    .split(',')
-                    .map(|s| s.parse::<UserId>())
-                    .filter_map(Result::ok)
-                    .collect(),
+                owners: load_owners()?,
                 ..Default::default()
             },
             common_commands: None,

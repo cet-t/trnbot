@@ -1,22 +1,38 @@
 use rand::seq::IndexedRandom;
 use rand_sfc::Sfc32;
 use serenity::model::channel::ReactionType;
+use serenity::prelude::Mentionable;
 use serenity::{client::FullEvent, model::application::Interaction, prelude::Context};
+use thousands::Separable;
 
 use crate::commands::quiz;
-use crate::common::{calcable, is_me, mentioned};
+use crate::common::{calcable, exchangable, is_me, outsource_nazotoki};
+use crate::exchanger;
 use crate::string_calculator::parser::TokenParser;
 
 const REACTIONS: &[&str] = &[
     "❤️", "🤔", "🤣", "👀", "👍", "✅", "🤪", "😭", "😘", "💩", "🫂",
 ];
 
+const NAZOTOKI_SIGN: &str = "謎解きをやりたい";
+
 pub async fn event_handler(ctx: &Context, event_type: &FullEvent) -> anyhow::Result<()> {
     match event_type {
+        // 謎解き外部委託
         FullEvent::Message { new_message }
-            if !is_me(new_message.author.id) && mentioned(new_message, ctx) =>
+            if !is_me(new_message.author.id)
+                && new_message.mentions_me(ctx).await?
+                && let Ok(id) = outsource_nazotoki(ctx, new_message).await =>
         {
-            let mut rng: Sfc32 = rand::make_rng::<Sfc32>();
+            let sk_m = id.mention().to_string();
+            new_message
+                .reply(ctx, NAZOTOKI_SIGN.replace("%Id%", &sk_m))
+                .await?;
+        }
+        FullEvent::Message { new_message }
+            if !is_me(new_message.author.id) && new_message.mentions_me(ctx).await? =>
+        {
+            let mut rng: Sfc32 = rand::make_rng();
 
             if let Some(reaction) = REACTIONS.choose(&mut rng) {
                 new_message
@@ -31,6 +47,15 @@ pub async fn event_handler(ctx: &Context, event_type: &FullEvent) -> anyhow::Res
             let mut parser = TokenParser::new(&binding);
             let res = parser.parse_expression()?;
             new_message.reply(&ctx, format!("{res}")).await?;
+        }
+        FullEvent::Message { new_message }
+            if !is_me(new_message.author.id)
+                && let Some((v, k)) = exchangable(new_message, ctx) =>
+        {
+            let rate = exchanger::get_current_rate(&k, "jpy").await?;
+            new_message
+                .reply(ctx, format!("{}円", (rate * v).separate_with_commas()))
+                .await?;
         }
         FullEvent::InteractionCreate {
             interaction: Interaction::Component(component),

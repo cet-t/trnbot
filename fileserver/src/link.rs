@@ -18,7 +18,7 @@ pub struct DownloadLink {
 pub fn make_zip_filename(prefix: &str) -> anyhow::Result<String> {
     let sanitized: String = prefix
         .chars()
-        .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-')
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(*c, '_' | '-'))
         .collect();
     if sanitized.is_empty() {
         bail!("zip filename prefix must contain valid characters");
@@ -49,10 +49,7 @@ pub fn create_download_link(filename: &str) -> anyhow::Result<DownloadLink> {
 }
 
 pub(crate) fn is_valid_zip_filename(name: &str) -> bool {
-    if name.len() <= 4 || !name.ends_with(".zip") {
-        return false;
-    }
-    if name.contains("..") {
+    if name.len() <= 4 || !name.ends_with(".zip") || name.contains("..") {
         return false;
     }
     if !name
@@ -61,6 +58,7 @@ pub(crate) fn is_valid_zip_filename(name: &str) -> bool {
     {
         return false;
     }
+
     Path::new(name).file_name() == Some(OsStr::new(name))
 }
 

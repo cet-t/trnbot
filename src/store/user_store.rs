@@ -18,8 +18,12 @@ impl UserStore {
         self.users.keys()
     }
 
-    pub fn user(&self, id: UserId) -> Option<&UserData> {
-        self.users.get(&id)
+    pub fn users(&self) -> &HashMap<UserId, UserData> {
+        &self.users
+    }
+
+    pub fn user(&self, id: impl AsRef<UserId>) -> Option<&UserData> {
+        self.users.get(id.as_ref())
     }
 
     pub fn user_mut(&mut self, id: UserId) -> Option<&mut UserData> {

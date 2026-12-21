@@ -2447,7 +2447,7 @@ dependencies = [
 [[package]]
 name = "seren-ex"
 version = "1.0.0-pre.1"
-source = "git+https://github.com/cet-t/seren-ex?rev=35b2b33#35b2b33c42d524a5ed4a25d1ce27b2785bf828ea"
+source = "git+https://github.com/cet-t/seren-ex?rev=0160efe#0160efe08bed22df731c552f1d10aedac7da30c2"
 dependencies = [
  "anyhow",
  "bitflags2",
@@ -2841,6 +2841,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "thousands"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3bf63baf9f5039dadc247375c29eb13706706cfde997d0330d05aa63a77d8820"
+
+[[package]]
 name = "time"
 version = "0.3.55"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3077,6 +3083,7 @@ dependencies = [
  "seren",
  "seren-ex",
  "serenity",
+ "thousands",
  "tokio",
  "walkdir 3.1.0",
  "zip",

@@ -19,6 +19,17 @@ impl QuizData {
         Some((self.correct_count as f64 / total as f64) * 100.0)
     }
 
+    #[must_use]
+    pub fn score(&self) -> u64 {
+        let correct_rate = self.accuracy().unwrap_or(1.0) as u64;
+        let avg_diff = self
+            .avg_correct_difficulty
+            .map(|x| x * self.correct_count as f64)
+            .unwrap_or(1.0) as u64;
+
+        correct_rate * avg_diff
+    }
+
     pub const fn clean(&mut self) {
         self.correct_count = 0;
         self.incorrect_count = 0;

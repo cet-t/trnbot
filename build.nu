@@ -1,14 +1,14 @@
 def main [--run(-r)] {
-  let _ = (cargo build --release);
+  (cargo build --release)
 
   if $env.LAST_EXIT_CODE != 0 {
-    return;
+    return
   }
 
   (cp -f ./target/release/trnbot ./bin/trnbot)
 
   if $env.LAST_EXIT_CODE != 0 {
-    return;
+    return
   }
 
   ^$"./bin/trnbot"

@@ -9,7 +9,7 @@ use super::LOG_DIR;
 
 #[cfg(feature = "server")]
 const DEFAULT_BIND_ADDR: &str = "127.0.0.1:8080";
-const DEFAULT_BASE_URL: &str = "https://discord-archive-bot-contents.cet.run";
+const DEFAULT_BASE_URL: &str = "https://trnbot-contents.trnx.boo";
 const DEFAULT_TTL_SECS: u64 = 60 * 60 * 24;
 
 pub(crate) struct LinkConfig {
