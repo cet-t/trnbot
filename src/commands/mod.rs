@@ -12,6 +12,7 @@ pub fn commands() -> Vec<Command<seren_ex::Data, anyhow::Error>> {
         archive::archive(),
         archive::cleanup(),
         dice::ndm(),
+        quiz::quiz_easy(),
         quiz::quiz_normal(),
         quiz::quiz_stat(),
         quiz::quiz_leaderboard(),

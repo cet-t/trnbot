@@ -1,4 +1,4 @@
-use std::env;
+use std::{env, num::NonZeroU8};
 
 use serenity::{
     model::{channel::Message, id::UserId},
@@ -22,7 +22,7 @@ pub async fn outsource_nazotoki(ctx: &Context, msg: &Message) -> anyhow::Result<
 
     if msg.mentions_me(ctx).await?
         && content.contains("謎解きをやりたい")
-        && let Ok(Ok(skbot_id)) = env::var("SK_BOT_ID").map(|id| id.parse::<UserId>())
+        && let Ok(Ok(skbot_id)) = env::var("SK_BOT_ID").map(|id| id.parse())
     {
         Ok(skbot_id)
     } else {
@@ -37,8 +37,7 @@ pub fn calcable(msg: &Message, ctx: &Context) -> Option<Vec<LexerToken>> {
     if s.chars()
         .all(|c| c.is_ascii() || Constant::from_name(c.encode_utf8(&mut [0u8; 4])).is_some())
     {
-        let mut lexer = Lexer::new(s);
-        lexer.get_tokens()
+        Lexer::new(s).get_tokens()
     } else {
         None
     }
@@ -49,8 +48,19 @@ pub fn exchangable(msg: &Message, ctx: &Context) -> Option<(f64, String)> {
 
     let s = content.strip_suffix('=')?;
     let tor = s.len() - 3;
-    let n: f64 = s.get(..tor)?.replace(',', "").parse().ok()?;
+
     let k = s.get(tor..)?.to_ascii_lowercase();
 
-    Some((n, k.to_owned()))
+    let n: f64 = {
+        use lexical_core::{NumberFormatBuilder, ParseFloatOptions, parse_with_options};
+
+        const COMMA_SEP: u128 = NumberFormatBuilder::new()
+            .digit_separator(NonZeroU8::new(b','))
+            .build_strict();
+        const OPTIONS: ParseFloatOptions = ParseFloatOptions::new();
+
+        parse_with_options::<f64, COMMA_SEP>(s.get(..tor)?.as_bytes(), &OPTIONS).ok()?
+    };
+
+    Some((n, k))
 }

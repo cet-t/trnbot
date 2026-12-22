@@ -1,5 +1,6 @@
 use std::sync::LazyLock;
 
+use anyhow::Context;
 use scraper::{ElementRef, Html, Selector};
 
 pub(super) struct ParenSpan<'a> {
@@ -10,6 +11,9 @@ pub(super) struct ParenSpan<'a> {
 
 static ROW_SELECTOR: LazyLock<Selector> =
     LazyLock::new(|| Selector::parse("#detail-table > tbody > tr, #detail-table > tr").unwrap());
+static LIST_ROW_SELECTOR: LazyLock<Selector> = LazyLock::new(|| {
+    Selector::parse("#q-list-table > tbody > tr[data-qid], #q-list-table > tr[data-qid]").unwrap()
+});
 static TH_SELECTOR: LazyLock<Selector> = LazyLock::new(|| Selector::parse("th").unwrap());
 static TD_SELECTOR: LazyLock<Selector> = LazyLock::new(|| Selector::parse("td").unwrap());
 static DIV_SELECTOR: LazyLock<Selector> = LazyLock::new(|| Selector::parse("div").unwrap());
@@ -84,13 +88,15 @@ impl Quiz {
                         if text.starts_with("平均難易度:") {
                             difficulty = parse_difficulty(&text);
                         } else if let Some(rest) = text.strip_prefix("総いいね数:") {
-                            likes = rest.trim().parse::<u32>().map_err(|e| {
-                                anyhow::anyhow!("総いいね数のパースに失敗しました: {e}")
-                            })?;
+                            likes = rest
+                                .trim()
+                                .parse::<u32>()
+                                .context("総いいね数のパースに失敗しました")?;
                         } else if let Some(rest) = text.strip_prefix("総ブクマ数:") {
-                            bookmarks = rest.trim().parse::<u32>().map_err(|e| {
-                                anyhow::anyhow!("総ブクマ数のパースに失敗しました: {e}")
-                            })?;
+                            bookmarks = rest
+                                .trim()
+                                .parse::<u32>()
+                                .context("総ブクマ数のパースに失敗しました")?;
                         }
                     }
                 }
@@ -98,8 +104,8 @@ impl Quiz {
             }
         }
 
-        let question = question.ok_or_else(|| anyhow::anyhow!("問題が見つかりませんでした"))?;
-        let answer = answer.ok_or_else(|| anyhow::anyhow!("答えが見つかりませんでした"))?;
+        let question = question.context("問題が見つかりませんでした")?;
+        let answer = answer.context("答えが見つかりませんでした")?;
 
         Ok(Self {
             question,
@@ -121,4 +127,17 @@ fn parse_difficulty(text: &str) -> Option<f32> {
     let end = text[start..].find(')')? + start;
     text.get(start..end)
         .and_then(|s| s.trim().parse::<f32>().ok())
+}
+
+pub fn parse_quiz_ids(html: &str) -> anyhow::Result<Vec<i64>> {
+    let document = Html::parse_document(html);
+    let qids: Vec<_> = document
+        .select(&LIST_ROW_SELECTOR)
+        .filter_map(|row| row.value().attr("data-qid"))
+        .filter_map(|qid| qid.trim().parse::<i64>().ok())
+        .collect();
+
+    anyhow::ensure!(!qids.is_empty(), "");
+
+    Ok(qids)
 }

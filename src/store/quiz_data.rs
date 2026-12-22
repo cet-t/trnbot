@@ -1,4 +1,4 @@
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct QuizData {
     pub correct_count: u32,
     pub incorrect_count: u32,

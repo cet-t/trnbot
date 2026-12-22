@@ -14,7 +14,7 @@ use poise::CreateReply;
 use seren_ex::{Context, reply, toolkit::Bool};
 use serenity::{
     builder::{CreateEmbed, CreateMessage},
-    model::{Colour, id::ChannelId},
+    model::{Colour, channel::MessageFlags, id::ChannelId},
     prelude::Mentionable,
 };
 
@@ -193,12 +193,14 @@ fn archive_options(id: ChannelId, download_video: impl Into<bool>) -> ArchiveOpt
 async fn send_dm(ctx: &Context<'_>, link: &fileserver::DownloadLink) -> anyhow::Result<()> {
     let guild_id = ctx.guild_id().unwrap_or_default().get();
     let channel_id = ctx.channel_id().get();
-    let msg = CreateMessage::default().content(format!(
-        "https://discord.com/channels/{guild_id}/{channel_id}\n\
+    let msg = CreateMessage::default()
+        .content(format!(
+            "https://discord.com/channels/{guild_id}/{channel_id}\n\
          📦 ダウンロード: {}\n\
          ⏳ 有効期限: <t:{}:F> (<t:{}:R>)",
-        link.url, link.expires_at, link.expires_at
-    ));
+            link.url, link.expires_at, link.expires_at
+        ))
+        .flags(MessageFlags::SUPPRESS_NOTIFICATIONS);
 
     ctx.author().direct_message(ctx.http(), msg).await?;
 

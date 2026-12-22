@@ -18,9 +18,11 @@ use seren_ex::toolkit::Bool;
 use serenity::builder::{CreateEmbed, CreateEmbedFooter, EditMessage};
 use thousands::Separable;
 
-use crate::quiz_works::common::{BASE_URL, INDEX_RANGE, diff_to_colour};
+use crate::quiz_works::common::{
+    INDEX_RANGE, diff_to_colour, fetch_filtered_quiz_ids, format_difficulty, format_tags,
+    parse_quiz,
+};
 use crate::quiz_works::matcher::is_correct;
-use crate::quiz_works::types::Quiz;
 use crate::state::BotState;
 use crate::store::quiz_db::{NewQuizSession, QuizSession, RecordAnswerOutcome};
 
@@ -109,7 +111,7 @@ pub async fn quiz_stat(
 
 #[poise::command(
     slash_command,
-    owners_only,
+    // owners_only,
     name_localized("ja", "クイズランキング"),
     description_localized("ja", "クイズのランキングを確認")
 )]
@@ -134,7 +136,7 @@ pub async fn quiz_leaderboard(
     let users: Vec<_> = {
         let mut users = Vec::new();
         for (id, user) in store.users() {
-            users.push((id.to_owned(), user.quiz.clone()));
+            users.push((id.to_owned(), user.quiz));
         }
 
         users.sort_by_key(|(_, data)| data.score());
@@ -184,6 +186,22 @@ pub async fn quiz_leaderboard(
 
 #[poise::command(
     slash_command,
+    name_localized("ja", "まともクイズ"),
+    description_localized("ja", "少しは楽しめるかもしれないクイズ")
+)]
+pub async fn quiz_easy(ctx: Context<'_>) -> anyhow::Result<()> {
+    ctx.defer().await?;
+
+    let bot_state = BotState::from_ctx(ctx).await?;
+    let qids = fetch_filtered_quiz_ids().await?;
+    let mut rng = make_rng(ctx.author().id);
+    let index = qids[rng.random_range(0..qids.len())];
+
+    send_quiz(ctx, &bot_state, index).await
+}
+
+#[poise::command(
+    slash_command,
     name_localized("ja", "クイズ"),
     description_localized("ja", "ふつうのクイズ")
 )]
@@ -196,23 +214,22 @@ pub async fn quiz_normal(
     let bot_state = BotState::from_ctx(ctx).await?;
 
     let index = index.map(|i| i as i64).unwrap_or_else(|| {
-        let mut rng = {
-            let id = ctx.author().id.get();
-            let now = chrono::Utc::now().timestamp_millis() as u64;
-            Sfc64::seed_from_u64(id.wrapping_mul(now))
-        };
+        let mut rng = make_rng(ctx.author().id);
         rng.random_range(INDEX_RANGE)
     });
-    let url = format!("{BASE_URL}/{index}");
-    let response = reqwest::get(&url).await?;
-    let text = response.text().await?;
-    let quiz = Quiz::parse(&text)?;
 
-    let tags_s = {
-        let s: Vec<_> = quiz.tags.iter().map(|tag| format!("||{tag}||")).collect();
-        s.join("\n")
-    };
+    send_quiz(ctx, &bot_state, index).await
+}
 
+fn make_rng(user_id: UserId) -> Sfc64 {
+    let id = user_id.get();
+    let now = chrono::Utc::now().timestamp_millis() as u64;
+    Sfc64::seed_from_u64(id.wrapping_mul(now))
+}
+
+async fn send_quiz(ctx: Context<'_>, bot_state: &BotState, index: i64) -> anyhow::Result<()> {
+    let (url, quiz) = parse_quiz(index).await?;
+    let tags_s = format_tags(&quiz.tags);
     let diff_s = format_difficulty(quiz.difficulty);
     let colour_e = diff_to_colour(quiz.difficulty);
 
@@ -521,13 +538,6 @@ fn make_msg(label: impl Into<String>) -> CreateInteractionResponse {
             .content(label)
             .ephemeral(true),
     )
-}
-
-fn format_difficulty(difficulty: Option<f32>) -> String {
-    let v = difficulty
-        .map(|d| format!("{d:.1}"))
-        .unwrap_or_else(|| "-".to_owned());
-    format!("{v} / 5.0")
 }
 
 fn make_answers_s(answers: &[UserId]) -> String {
