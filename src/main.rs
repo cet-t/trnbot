@@ -27,6 +27,8 @@ fn load_owners() -> anyhow::Result<HashSet<UserId>> {
         .collect())
 }
 
+pub const RELEASE: bool = !cfg!(debug_assertions);
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     dotenvy::dotenv()?;
@@ -57,7 +59,13 @@ async fn main() -> anyhow::Result<()> {
             }
             .setup(|ctx, _ready, _fw| {
                 Box::pin(async move {
-                    ctx.set_presence(None, OnlineStatus::DoNotDisturb);
+                    let status = if RELEASE {
+                        OnlineStatus::DoNotDisturb
+                    } else {
+                        OnlineStatus::Online
+                    };
+
+                    ctx.set_presence(None, status);
 
                     Ok(())
                 })

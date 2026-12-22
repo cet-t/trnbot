@@ -1,5 +1,6 @@
 use std::ops::RangeInclusive;
 
+use rand::seq::IndexedRandom;
 use serenity::model::{
     Colour,
     colour::colours::{
@@ -13,8 +14,25 @@ use crate::quiz_works::types::{Quiz, parse_quiz_ids};
 const BASE_URL: &str = "https://quiz-works.com/detail";
 pub const INDEX_RANGE: RangeInclusive<i64> = 1..=19344;
 
-// 音楽/アニメ/ゲーム/芸能/映画/ドラマ
-pub const BASE_URL_FILTERED: &str = "https://quiz-works.com/?p_d_question=&p_d_target=0&p_d_eval_1=1.0&p_d_eval_2=1.5&p_d_eval_0=on&p_d_andor=1&p_d=1&p_d_tags=%E9%9F%B3%E6%A5%BD%2C%E3%82%A2%E3%83%8B%E3%83%A1%E3%83%BB%E3%82%B2%E3%83%BC%E3%83%A0%2C%E8%8A%B8%E8%83%BD%2C%E6%98%A0%E7%94%BB%E3%83%BB%E3%83%89%E3%83%A9%E3%83%9E";
+const TAGS: &[&str] = &[
+    "アニメ・ゲーム",
+    "音楽",
+    "テレビ",
+    "映画・ドラマ",
+    "ファッション",
+    "ポケモン",
+    "雑学",
+];
+
+pub fn make_url() -> Option<String> {
+    let mut rng: rand_sfc::Sfc32 = rand::make_rng();
+    let tag = TAGS.choose(&mut rng)?;
+
+    Some(format!(
+        "https://quiz-works.com/?p_d_question=&p_d_target=0&p_d_eval_1=1.0&p_d_eval_2=2.0&p_d_eval_0=on&p_d_andor=0&p_d=1&p_d_tags={}",
+        tag
+    ))
+}
 
 const DIFF_COLOURS: &[(f32, Colour)] = &[
     (1.5, GREEN),
@@ -60,7 +78,8 @@ pub async fn parse_quiz(idx: i64) -> anyhow::Result<(String, Quiz)> {
 }
 
 pub async fn fetch_filtered_quiz_ids() -> anyhow::Result<Vec<i64>> {
-    let response = reqwest::get(BASE_URL_FILTERED).await?.error_for_status()?;
+    let url = make_url().unwrap_or_default();
+    let response = reqwest::get(url).await?.error_for_status()?;
     let text = response.text().await?;
     parse_quiz_ids(&text)
 }
