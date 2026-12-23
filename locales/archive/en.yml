@@ -1,0 +1,20 @@
+_version: 1
+
+archive:
+  field:
+    target: Target
+    status: Status
+  status:
+    saving: 🔁 Archiving…
+    completed: "✅ Archive complete (%{elapsed}s)"
+  error:
+    archive_failed: 🚫 Archive failed! The history went missing!
+    missing_parent_dir: 🚫 Archive failed! Wait, why?
+    missing_dir_name: 🚫 Archive failed! Can't find the save location!
+    zip_filename_failed: 🚫 Archive failed! Can't figure out the filename…
+    zip_failed: 🚫 Archive failed! ZIP compression error!
+    link_failed: 🚫 Archive failed! Failed to generate download URL!
+    dm_failed: 🚫 Send failed! Could not send DM (please check your DM settings).
+  dm:
+    download: Download
+    expires_at: Expires

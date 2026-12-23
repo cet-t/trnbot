@@ -30,6 +30,7 @@ rusqlite = { version = "0.44.0", features = ["bundled"] }
 hashbrown = { version = "0.17.2", features = ["serde"] }
 thousands = "0.2.0"
 lexical-core = { version = "1.0.6", features = ["parse-floats", "format"] }
+rust-i18n = "4.2.4"
 
 [profile.release]
 lto = true

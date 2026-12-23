@@ -19,6 +19,8 @@ mod store;
 mod string_calculator;
 mod zipper;
 
+rust_i18n::i18n!("locales", fallback = ["ja"]);
+
 fn load_owners() -> anyhow::Result<HashSet<UserId>> {
     Ok(env::var("OWNERS")?
         .split(',')

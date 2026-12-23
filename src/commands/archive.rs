@@ -11,6 +11,7 @@ use discord_archiver::{
     RenderArchiveHtmlOptions,
 };
 use poise::CreateReply;
+use rust_i18n::t;
 use seren_ex::{Context, reply, toolkit::Bool};
 use serenity::{
     builder::{CreateEmbed, CreateMessage},
@@ -52,6 +53,7 @@ pub async fn archive(
 
     let channel_id = channel_id.unwrap_or_else(|| ctx.channel_id());
     let download_video = download_video.unwrap_or(Bool::True);
+    let locale = ctx.locale().unwrap_or("ja");
 
     let make_msg = |msg: &str, col: Colour| {
         CreateReply::default()
@@ -59,14 +61,23 @@ pub async fn archive(
                 CreateEmbed::new()
                     .title("")
                     .description("")
-                    .field("対象", channel_id.mention().to_string(), false)
-                    .field("ステータス", msg, false)
+                    .field(
+                        t!("archive.field.target", locale = locale),
+                        channel_id.mention().to_string(),
+                        false,
+                    )
+                    .field(t!("archive.field.status", locale = locale), msg, false)
                     .colour(col),
             )
             .ephemeral(true)
     };
 
-    let msg = ctx.send(make_msg("🔁 保存中…", colours::WORKING)).await?;
+    let msg = ctx
+        .send(make_msg(
+            &t!("archive.status.saving", locale = locale),
+            colours::WORKING,
+        ))
+        .await?;
 
     ctx.defer_ephemeral().await?;
 
@@ -81,22 +92,34 @@ pub async fn archive(
     else {
         msg.edit(
             ctx,
-            make_msg("🚫 保存失敗！履歴どっかいった！", colours::FAILURE),
+            make_msg(
+                &t!("archive.error.archive_failed", locale = locale),
+                colours::FAILURE,
+            ),
         )
         .await?;
         return Ok(());
     };
 
     let Some(src_dir) = result.html_path.parent() else {
-        msg.edit(ctx, make_msg("🚫 保存失敗！なんで？", colours::FAILURE))
-            .await?;
+        msg.edit(
+            ctx,
+            make_msg(
+                &t!("archive.error.missing_parent_dir", locale = locale),
+                colours::FAILURE,
+            ),
+        )
+        .await?;
         return Ok(());
     };
 
     let Some(dst_name) = src_dir.file_name().and_then(OsStr::to_str) else {
         msg.edit(
             ctx,
-            make_msg("🚫 保存失敗！保存先わからん！", colours::FAILURE),
+            make_msg(
+                &t!("archive.error.missing_dir_name", locale = locale),
+                colours::FAILURE,
+            ),
         )
         .await?;
         return Ok(());
@@ -105,7 +128,10 @@ pub async fn archive(
     let Ok(zip_filename) = fileserver::make_zip_filename(dst_name) else {
         msg.edit(
             ctx,
-            make_msg("🚫 保存失敗！自分の名前がわからん…", colours::FAILURE),
+            make_msg(
+                &t!("archive.error.zip_filename_failed", locale = locale),
+                colours::FAILURE,
+            ),
         )
         .await?;
         return Ok(());
@@ -116,7 +142,10 @@ pub async fn archive(
     if zipper::zip_directory(src_dir, dst_file).is_err() {
         msg.edit(
             ctx,
-            make_msg("🚫 保存失敗！ZIP圧縮ミス！", colours::FAILURE),
+            make_msg(
+                &t!("archive.error.zip_failed", locale = locale),
+                colours::FAILURE,
+            ),
         )
         .await?;
         return Ok(());
@@ -125,17 +154,20 @@ pub async fn archive(
     let Ok(link) = fileserver::create_download_link(&zip_filename) else {
         msg.edit(
             ctx,
-            make_msg("🚫 保存失敗！ダウンロードURL生成ミス！", colours::FAILURE),
+            make_msg(
+                &t!("archive.error.link_failed", locale = locale),
+                colours::FAILURE,
+            ),
         )
         .await?;
         return Ok(());
     };
 
-    if send_dm(&ctx, &link).await.is_err() {
+    if send_dm(&ctx, &link, locale).await.is_err() {
         msg.edit(
             ctx,
             make_msg(
-                "🚫 送信失敗！DMを送れませんでした（DM受信設定を確認してください）",
+                &t!("archive.error.dm_failed", locale = locale),
                 colours::FAILURE,
             ),
         )
@@ -146,7 +178,14 @@ pub async fn archive(
     let elapsed = timer.elapsed().as_secs();
     msg.edit(
         ctx,
-        make_msg(&format!("✅ 保存完了 ({elapsed} 秒)"), colours::SUCCESS),
+        make_msg(
+            &t!(
+                "archive.status.completed",
+                locale = locale,
+                elapsed = elapsed
+            ),
+            colours::SUCCESS,
+        ),
     )
     .await?;
 
@@ -190,19 +229,81 @@ fn archive_options(id: ChannelId, download_video: impl Into<bool>) -> ArchiveOpt
     }
 }
 
-async fn send_dm(ctx: &Context<'_>, link: &fileserver::DownloadLink) -> anyhow::Result<()> {
+async fn send_dm(
+    ctx: &Context<'_>,
+    link: &fileserver::DownloadLink,
+    locale: &str,
+) -> anyhow::Result<()> {
     let guild_id = ctx.guild_id().unwrap_or_default().get();
     let channel_id = ctx.channel_id().get();
     let msg = CreateMessage::default()
         .content(format!(
             "https://discord.com/channels/{guild_id}/{channel_id}\n\
-         📦 ダウンロード: {}\n\
-         ⏳ 有効期限: <t:{}:F> (<t:{}:R>)",
-            link.url, link.expires_at, link.expires_at
+             📦 {}: {}\n\
+             ⏳ {}: <t:{}:F> (<t:{}:R>)",
+            t!("archive.dm.download", locale = locale),
+            link.url,
+            t!("archive.dm.expires_at", locale = locale),
+            link.expires_at,
+            link.expires_at
         ))
         .flags(MessageFlags::SUPPRESS_NOTIFICATIONS);
 
     ctx.author().direct_message(ctx.http(), msg).await?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use rust_i18n::t;
+
+    #[test]
+    fn archive_locale_keys_resolve_and_fallback_to_ja() {
+        let keys = [
+            "archive.field.target",
+            "archive.field.status",
+            "archive.status.saving",
+            "archive.error.archive_failed",
+            "archive.error.missing_parent_dir",
+            "archive.error.missing_dir_name",
+            "archive.error.zip_filename_failed",
+            "archive.error.zip_failed",
+            "archive.error.link_failed",
+            "archive.error.dm_failed",
+            "archive.dm.download",
+            "archive.dm.expires_at",
+        ];
+
+        for key in keys {
+            let ja = t!(key, locale = "ja");
+            let en = t!(key, locale = "en");
+            let en_us = t!(key, locale = "en-US");
+            let fallback = t!(key, locale = "fr");
+
+            assert!(!ja.is_empty(), "{key} should not be empty for ja");
+            assert_ne!(ja, format!("ja.{key}"), "{key} missing for ja");
+            assert!(!en.is_empty(), "{key} should not be empty for en");
+            assert_ne!(en, format!("en.{key}"), "{key} missing for en");
+            assert_ne!(en, ja, "{key} should have an English translation");
+            assert_eq!(en_us, en, "{key} should resolve en-US to en");
+            assert_eq!(
+                fallback, ja,
+                "{key} should fall back to ja for unknown locale"
+            );
+        }
+
+        assert_eq!(
+            t!("archive.status.completed", locale = "ja", elapsed = 12),
+            "✅ 保存完了 (12 秒)"
+        );
+        assert_eq!(
+            t!("archive.status.completed", locale = "en-US", elapsed = 12),
+            "✅ Archive complete (12s)"
+        );
+        assert_eq!(
+            t!("archive.status.completed", locale = "fr", elapsed = 12),
+            "✅ 保存完了 (12 秒)"
+        );
+    }
 }

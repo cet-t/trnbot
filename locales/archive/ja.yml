@@ -1,0 +1,20 @@
+_version: 1
+
+archive:
+  field:
+    target: 対象
+    status: ステータス
+  status:
+    saving: 🔁 保存中…
+    completed: "✅ 保存完了 (%{elapsed} 秒)"
+  error:
+    archive_failed: 🚫 保存失敗！履歴どっかいった！
+    missing_parent_dir: 🚫 保存失敗！なんで？
+    missing_dir_name: 🚫 保存失敗！保存先わからん！
+    zip_filename_failed: 🚫 保存失敗！自分の名前がわからん…
+    zip_failed: 🚫 保存失敗！ZIP圧縮ミス！
+    link_failed: 🚫 保存失敗！ダウンロードURL生成ミス！
+    dm_failed: 🚫 送信失敗！DMを送れませんでした（DM受信設定を確認してください）
+  dm:
+    download: ダウンロード
+    expires_at: 有効期限
