@@ -28,8 +28,10 @@ pub fn make_url() -> Option<String> {
     let mut rng: rand_sfc::Sfc32 = rand::make_rng();
     let tag = TAGS.choose(&mut rng)?;
 
+    let min = 1.0;
+    let max = 1.5;
     Some(format!(
-        "https://quiz-works.com/?p_d_question=&p_d_target=0&p_d_eval_1=1.0&p_d_eval_2=2.0&p_d_eval_0=on&p_d_andor=0&p_d=1&p_d_tags={}",
+        "https://quiz-works.com/?p_d_question=&p_d_target=0&p_d_eval_1={min:.2}&p_d_eval_2={max:.2}&p_d_eval_0=on&p_d_andor=0&p_d=1&p_d_tags={}",
         tag
     ))
 }
