@@ -13,8 +13,8 @@ use poise::CreateReply;
 use poise::serenity_prelude as serenity;
 use rand::{RngExt, SeedableRng};
 use rand_sfc::Sfc64;
-use seren_ex::Context;
-use seren_ex::toolkit::Bool;
+use seren::Context;
+use seren::toolkit::Bool;
 use serenity::builder::{CreateEmbed, CreateEmbedFooter, EditMessage};
 use thousands::Separable;
 

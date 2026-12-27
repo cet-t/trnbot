@@ -12,7 +12,7 @@ use discord_archiver::{
 };
 use poise::CreateReply;
 use rust_i18n::t;
-use seren_ex::{Context, reply, toolkit::Bool};
+use seren::{Context, reply, toolkit::Bool};
 use serenity::{
     builder::{CreateEmbed, CreateMessage},
     model::{Colour, channel::MessageFlags, id::ChannelId},
@@ -80,6 +80,9 @@ pub async fn archive(
         .await?;
 
     ctx.defer_ephemeral().await?;
+
+    let archive_dir = PathBuf::from(fileserver::LOG_DIR);
+    fs::create_dir_all(&archive_dir)?;
 
     let archiver = Archiver::from_context(ctx.serenity_context())?;
     let Ok(result) = archiver
@@ -194,15 +197,18 @@ pub async fn archive(
 
 #[poise::command(slash_command, owners_only)]
 pub async fn cleanup(ctx: Context<'_>) -> anyhow::Result<()> {
-    let paths = fs::read_dir(PathBuf::from(fileserver::LOG_DIR))?
-        .filter_map(Result::ok)
-        .map(|e| e.path());
+    let dir = PathBuf::from(fileserver::LOG_DIR);
+    if dir.exists() {
+        let paths = fs::read_dir(dir)?
+            .filter_map(Result::ok)
+            .map(|e| e.path());
 
-    for path in paths {
-        if path.is_dir() {
-            fs::remove_dir_all(path)?;
-        } else if path.is_file() {
-            fs::remove_file(path)?;
+        for path in paths {
+            if path.is_dir() {
+                fs::remove_dir_all(path)?;
+            } else if path.is_file() {
+                fs::remove_file(path)?;
+            }
         }
     }
 

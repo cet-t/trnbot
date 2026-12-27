@@ -1,6 +1,6 @@
 use std::{collections::HashSet, env, sync::Arc};
 
-use seren_ex::{CommandRegistration, FrameworkConfig, SetupOptions, StartOptions};
+use seren::{CommandRegistration, FrameworkConfig, SetupOptions, StartOptions};
 use serenity::{
     model::{id::UserId, user::OnlineStatus},
     prelude::GatewayIntents,
@@ -33,15 +33,25 @@ pub const RELEASE: bool = !cfg!(debug_assertions);
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
+    stt::init_crypto_provider();
     dotenvy::dotenv()?;
     fileserver::validate_link_config()?;
 
+    let stt_config = Arc::new(stt::AppConfig::load()?);
+    let Some(gemini_api_key) = env::var("GEMINI_API_KEY")
+        .ok()
+        .filter(|v| !v.trim().is_empty())
+    else {
+        return Ok(());
+    };
+
     let state = Arc::new(BotState::load()?);
 
-    let mut client = seren_ex::client_builder(StartOptions {
+    let builder = seren::client_builder(StartOptions {
         token_key: None,
         intents: GatewayIntents::GUILDS
             | GatewayIntents::GUILD_MESSAGES
+            | GatewayIntents::GUILD_VOICE_STATES
             | GatewayIntents::MESSAGE_CONTENT,
         framework: FrameworkConfig {
             options: poise::FrameworkOptions {
@@ -74,17 +84,23 @@ async fn main() -> anyhow::Result<()> {
             }),
         },
     })?
-    .type_map_insert::<BotState>(Arc::clone(&state))
-    .await?;
+    .type_map_insert::<BotState>(Arc::clone(&state));
+
+    let (builder, stt_manager) =
+        stt::register_transcription(builder, stt_config, Some(gemini_api_key));
+    let mut client = builder.await?;
 
     let shard_manager = Arc::clone(&client.shard_manager);
+    let stt_manager_shutdown = Arc::clone(&stt_manager);
     let shutdown_handle = tokio::spawn(async move {
         wait_for_shutdown_signal().await;
+        stt_manager_shutdown.stop_all().await;
         shard_manager.shutdown_all().await;
     });
 
     let start_result = client.start().await;
     shutdown_handle.abort();
+    stt_manager.stop_all().await;
 
     let store_cp = state.store.checkpoint().await;
     let quiz_cp = state.quiz_store.checkpoint().await;

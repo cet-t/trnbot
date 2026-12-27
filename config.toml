@@ -1,0 +1,24 @@
+[transcription]
+enabled = true
+model = "models/gemini-transcribe-live-1"
+language_codes = ["ja-JP"]
+custom_vocabulary = ["serenity", "songbird", "poise"]
+mode = "VERBATIM"
+
+[transcription.audio]
+target_sample_rate = 16000
+frame_duration_ms = 100
+rms_gate_threshold = 150.0
+trailing_silence_frames = 7
+debug_dump_pcm = false
+
+[transcription.session]
+idle_disconnect_secs = 20
+rotate_after_secs = 510
+hard_rotate_secs = 570
+reconnect_backoff_ms = [500, 1000, 2000, 5000]
+
+[transcription.output]
+interim_edit_interval_ms = 700
+show_interim = true
+notify_on_join = true

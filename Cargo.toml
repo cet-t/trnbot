@@ -1,5 +1,5 @@
 [workspace]
-members = ["fileserver"]
+members = ["fileserver", "stt"]
 resolver = "3"
 
 [package]
@@ -11,9 +11,9 @@ edition = "2024"
 anyhow = "1.0.105"
 chrono = "0.4.45"
 poise = "0.7.1"
-seren = { git = "https://github.com/cet-t/seren", version = "0.1.0" }
-seren-ex = { git = "https://github.com/cet-t/seren-ex", rev = "0160efe" }
+seren = { git = "https://github.com/cet-t/seren", rev = "00e3903" }
 serenity = "0.12.5"
+stt = { path = "stt" }
 tokio = { version = "1.54.1", features = ["full"] }
 discord-archiver = { path = "../discord-archiver" }
 zip = "9.9.0"

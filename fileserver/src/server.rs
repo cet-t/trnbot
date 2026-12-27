@@ -38,7 +38,10 @@ pub async fn bind() -> anyhow::Result<BoundServer> {
         .await
         .with_context(|| format!("failed to bind file server to {addr}"))?;
 
-    println!("[fileserver] listening on http://{addr}");
+    println!(
+        "[fileserver] listening on http://{addr} (dir: {})",
+        config.log_dir.display()
+    );
     Ok(BoundServer {
         listener,
         app: build_router(config),

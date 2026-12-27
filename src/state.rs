@@ -48,7 +48,7 @@ impl BotState {
         Self::from_type_map(&data)
     }
 
-    pub async fn from_ctx(ctx: seren_ex::Context<'_>) -> anyhow::Result<Arc<Self>> {
+    pub async fn from_ctx(ctx: seren::Context<'_>) -> anyhow::Result<Arc<Self>> {
         Self::from_serenity(ctx.serenity_context()).await
     }
 }

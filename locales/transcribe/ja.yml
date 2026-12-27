@@ -1,0 +1,34 @@
+_version: 1
+
+transcribe:
+  start:
+    title: 🎙️ 文字起こし 開始
+    field:
+      voice_channel: 接続 VC
+      output_channel: 出力先チャンネル
+  stop:
+    title: 🛑 文字起こし 終了
+    not_running: 現在このサーバーでは文字起こしは稼働していません。
+  status:
+    title: "**🎙️ 文字起こし ステータス**"
+    not_running: 現在このサーバーで稼働中の文字起こしセッションはありません。
+    elapsed:
+      hours: "%{hours}時間%{mins}分%{secs}秒"
+      minutes: "%{mins}分%{secs}秒"
+    field:
+      voice_channel: 接続中 VC
+      output_channel: 出力先チャンネル
+      active_speakers: アクティブ話者セッション数
+      elapsed: 経過時間
+      estimated_tokens: 累計推定トークン
+      rotations: ローテーション数
+      reconnects: 再接続数
+      dropped_frames: ドロップフレーム数
+  output:
+    interim_footer: 🎙️ 入力中...
+  error:
+    guild_only: このコマンドはサーバー内でのみ実行できます。
+    disabled: 文字起こし機能は設定（transcription.enabled = false）で無効化されています。
+    missing_api_key: "環境変数 `GEMINI_API_KEY` が設定されていないため文字起こしを開始できません。"
+    already_running: "このサーバーではすでに文字起こしが稼働中です。先に `/transcribe stop` を実行してください。"
+    voice_join_failed: ボイスチャンネルへの接続に失敗しました

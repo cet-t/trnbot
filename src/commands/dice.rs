@@ -1,6 +1,6 @@
 use rand::{RngExt, SeedableRng};
 use rand_sfc::Sfc64;
-use seren_ex::{Context, reply};
+use seren::{Context, reply};
 
 #[poise::command(
     slash_command,

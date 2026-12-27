@@ -2,7 +2,7 @@ use std::str::FromStr;
 
 use chrono::{Datelike, Local, NaiveDate};
 use poise::CreateReply;
-use seren_ex::Context;
+use seren::Context;
 use serenity::builder::CreateEmbed;
 
 const URL: &str = "https://holidays-jp.github.io/api/v1/date.csv";

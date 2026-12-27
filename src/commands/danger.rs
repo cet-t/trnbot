@@ -1,5 +1,5 @@
 use poise::CreateReply;
-use seren_ex::Context;
+use seren::Context;
 use serenity::model::channel::Message;
 
 #[poise::command(

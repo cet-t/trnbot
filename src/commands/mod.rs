@@ -5,8 +5,9 @@ mod danger;
 mod dice;
 mod holidays;
 pub mod quiz;
+mod transcribe;
 
-pub fn commands() -> Vec<Command<seren_ex::Data, anyhow::Error>> {
+pub fn commands() -> Vec<Command<seren::Data, anyhow::Error>> {
     vec![
         danger::delete_msg(),
         archive::archive(),
@@ -16,6 +17,7 @@ pub fn commands() -> Vec<Command<seren_ex::Data, anyhow::Error>> {
         quiz::quiz_normal(),
         quiz::quiz_stat(),
         quiz::quiz_leaderboard(),
+        transcribe::transcribe(),
         holidays::remain_holidays(),
     ]
 }
