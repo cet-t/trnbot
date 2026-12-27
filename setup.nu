@@ -1,25 +1,36 @@
-def main [--run(-r)] {
-  (nu ./run.nu build --release)
+const SRC_DIR = "./target/release"
+const DST_DIR = "./bin"
+
+def main [--run(-r), --mv, --fs] {
+  (nu man.nu build --release)
 
   if $env.LAST_EXIT_CODE != 0 {
     return
   }
 
-  (cp -f ./target/release/trnbot ./bin/trnbot.new)
-  (mv -f ./bin/trnbot.new ./bin/trnbot)
+  if $mv {
+    (cp -f $"($SRC_DIR)/trnbot" $"($DST_DIR)/trnbot.new")
+    (mv -f $"($DST_DIR)/trnbot.new" $"($DST_DIR)/trnbot")
+  }
 
   if $env.LAST_EXIT_CODE != 0 {
     return
   }
 
-  (cp -f ./target/release/fileserver ./bin/fileserver.new)
-  (mv -f ./bin/fileserver.new ./bin/fileserver)
+  if $fs and $mv {
+    (cp -f $"($SRC_DIR)/fileserver" $"($DST_DIR)/fileserver.new")
+    (mv -f $"($DST_DIR)/fileserver.new" $"($DST_DIR)/fileserver")
+  }
 
   if $env.LAST_EXIT_CODE != 0 {
     return
   }
 
   if $run {
-    ^$"./bin/trnbot"
+    (job spawn {|| ^$"($DST_DIR)/trnbot"})
+
+    if $fs {
+      (job spawn {|| ^$"($DST_DIR)/fileserver"})
+    }
   }
 }
