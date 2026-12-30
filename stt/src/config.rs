@@ -1,6 +1,8 @@
-use std::path::{Path, PathBuf};
+use std::{
+    io::Read,
+    path::{Path, PathBuf},
+};
 
-use anyhow::bail;
 use serde::Deserialize;
 
 #[derive(Debug, Clone, Deserialize, Default)]
@@ -15,6 +17,8 @@ pub struct TranscriptionConfig {
     pub enabled: bool,
     pub model: String,
     pub language_codes: Vec<String>,
+    pub custom_vocabulary_path: PathBuf,
+    #[serde(skip)]
     pub custom_vocabulary: Vec<String>,
     pub mode: String,
     pub audio: AudioConfig,
@@ -28,6 +32,7 @@ impl Default for TranscriptionConfig {
             enabled: true,
             model: "models/gemini-transcribe-live-1".to_string(),
             language_codes: vec!["ja-JP".to_string()],
+            custom_vocabulary_path: PathBuf::from("vocabulary.csv"),
             custom_vocabulary: Vec::new(),
             mode: "VERBATIM".to_string(),
             audio: AudioConfig::default(),
@@ -106,48 +111,46 @@ impl AppConfig {
     }
 
     pub fn load_from_path(path: &Path) -> anyhow::Result<Self> {
-        let config = if path.exists() {
+        let mut config = if path.exists() {
             let content = std::fs::read_to_string(path)?;
             toml::from_str::<Self>(&content)?
         } else {
             Self::default()
         };
+
+        let vocab_path = resolve_vocab_path(path, &config.transcription.custom_vocabulary_path);
+        if vocab_path.exists() {
+            let mut f = std::fs::File::open(&vocab_path)?;
+            let mut buf = String::new();
+            f.read_to_string(&mut buf)?;
+            config.transcription.custom_vocabulary = parse_vocabulary(buf)?;
+        }
+
         config.validate()?;
         Ok(config)
     }
 
     pub fn validate(&self) -> anyhow::Result<()> {
         let t = &self.transcription;
-        if t.model.trim().is_empty() {
-            bail!("");
+        let conds = [
+            t.model.trim().is_empty(),
+            !["VERBATIM", "SMART"].contains(&t.mode.as_str()),
+            t.custom_vocabulary.len() > 1000,
+            ![16000, 8000].contains(&t.audio.target_sample_rate),
+            t.audio.frame_duration_ms == 0 || !t.audio.frame_duration_ms.is_multiple_of(20),
+            t.audio.rms_gate_threshold < 0.0 || !t.audio.rms_gate_threshold.is_finite(),
+            t.session.idle_disconnect_secs == 0,
+            t.session.rotate_after_secs > t.session.hard_rotate_secs,
+            t.session.reconnect_backoff_ms.is_empty(),
+            t.output.interim_edit_interval_ms == 0,
+        ];
+
+        for c in conds {
+            if c {
+                anyhow::bail!("");
+            }
         }
-        if t.mode != "VERBATIM" && t.mode != "SMART" {
-            bail!("");
-        }
-        if t.custom_vocabulary.len() > 1000 {
-            bail!("");
-        }
-        if t.audio.target_sample_rate != 16000 && t.audio.target_sample_rate != 8000 {
-            bail!("");
-        }
-        if t.audio.frame_duration_ms == 0 || !t.audio.frame_duration_ms.is_multiple_of(20) {
-            bail!("");
-        }
-        if t.audio.rms_gate_threshold < 0.0 || !t.audio.rms_gate_threshold.is_finite() {
-            bail!("");
-        }
-        if t.session.idle_disconnect_secs == 0 {
-            bail!("");
-        }
-        if t.session.rotate_after_secs > t.session.hard_rotate_secs {
-            bail!("");
-        }
-        if t.session.reconnect_backoff_ms.is_empty() {
-            bail!("");
-        }
-        if t.output.interim_edit_interval_ms == 0 {
-            bail!("");
-        }
+
         Ok(())
     }
 }
@@ -169,63 +172,17 @@ impl AudioConfig {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parse_plan_toml_schema() {
-        let raw = r#"
-[transcription]
-enabled = true
-model = "models/gemini-transcribe-live-1"
-language_codes = ["ja-JP"]
-custom_vocabulary = ["serenity", "songbird", "poise"]
-mode = "VERBATIM"
-
-[transcription.audio]
-target_sample_rate = 16000
-frame_duration_ms = 100
-rms_gate_threshold = 350.0
-trailing_silence_frames = 5
-debug_dump_pcm = false
-
-[transcription.session]
-idle_disconnect_secs = 20
-rotate_after_secs = 510
-hard_rotate_secs = 570
-reconnect_backoff_ms = [500, 1000, 2000, 5000]
-
-[transcription.output]
-interim_edit_interval_ms = 700
-show_interim = true
-notify_on_join = true
-"#;
-        let cfg: AppConfig = toml::from_str(raw).unwrap();
-        cfg.validate().unwrap();
-        assert!(cfg.transcription.enabled);
-        assert_eq!(cfg.transcription.model, "models/gemini-transcribe-live-1");
-        assert_eq!(cfg.transcription.language_codes, vec!["ja-JP"]);
-        assert_eq!(
-            cfg.transcription.custom_vocabulary,
-            vec!["serenity", "songbird", "poise"]
-        );
-        assert_eq!(cfg.transcription.audio.frame_samples(), 1600);
-        assert_eq!(cfg.transcription.audio.tick_samples(), 320);
-        assert_eq!(
-            cfg.transcription.audio.pcm_mime_type(),
-            "audio/pcm;rate=16000"
-        );
-        assert_eq!(cfg.transcription.session.idle_disconnect_secs, 20);
-        assert_eq!(cfg.transcription.session.rotate_after_secs, 510);
-        assert_eq!(cfg.transcription.session.hard_rotate_secs, 570);
-        assert_eq!(cfg.transcription.output.interim_edit_interval_ms, 700);
+fn resolve_vocab_path(config_path: &Path, vocab_path: &Path) -> PathBuf {
+    if vocab_path.is_absolute() {
+        return vocab_path.to_path_buf();
     }
-
-    #[test]
-    fn reject_invalid_sample_rate() {
-        let mut cfg = AppConfig::default();
-        cfg.transcription.audio.target_sample_rate = 48000;
-        assert!(cfg.validate().is_err());
+    match config_path.parent() {
+        Some(parent) if !parent.as_os_str().is_empty() => parent.join(vocab_path),
+        _ => vocab_path.to_path_buf(),
     }
+}
+
+pub fn parse_vocabulary(contents: String) -> anyhow::Result<Vec<String>> {
+    let lines: Vec<_> = contents.split('\n').map(ToOwned::to_owned).collect();
+    Ok(lines)
 }

@@ -11,6 +11,7 @@ use ::serenity::prelude::Mentionable;
 use ::serenity::utils::CreateQuickModal;
 use poise::CreateReply;
 use poise::serenity_prelude as serenity;
+use rand::seq::IndexedRandom;
 use rand::{RngExt, SeedableRng};
 use rand_sfc::Sfc64;
 use seren::Context;
@@ -51,6 +52,8 @@ pub async fn handle_component_interaction(
 
 #[poise::command(
     slash_command,
+    prefix_command,
+    aliases("クイズ成績"),
     name_localized("ja", "クイズ成績"),
     description_localized("ja", "クイズの成績を確認")
 )]
@@ -111,6 +114,8 @@ pub async fn quiz_stat(
 
 #[poise::command(
     slash_command,
+    prefix_command,
+    aliases("クイズランキング"),
     // owners_only,
     name_localized("ja", "クイズランキング"),
     description_localized("ja", "クイズのランキングを確認")
@@ -186,22 +191,28 @@ pub async fn quiz_leaderboard(
 
 #[poise::command(
     slash_command,
+    prefix_command,
+    aliases("まともクイズ"),
     name_localized("ja", "まともクイズ"),
     description_localized("ja", "少しは楽しめるかもしれないクイズ")
 )]
 pub async fn quiz_easy(ctx: Context<'_>) -> anyhow::Result<()> {
-    ctx.defer().await?;
+    let _typing = ctx.defer_or_broadcast().await?;
 
     let bot_state = BotState::from_ctx(ctx).await?;
     let qids = fetch_filtered_quiz_ids().await?;
     let mut rng = make_rng(ctx.author().id);
-    let index = qids[rng.random_range(0..qids.len())];
-
-    send_quiz(ctx, &bot_state, index).await
+    if let Some(index) = qids.choose(&mut rng).copied() {
+        send_quiz(ctx, &bot_state, index).await
+    } else {
+        anyhow::bail!("")
+    }
 }
 
 #[poise::command(
     slash_command,
+    prefix_command,
+    aliases("クイズ"),
     name_localized("ja", "クイズ"),
     description_localized("ja", "ふつうのクイズ")
 )]
@@ -211,6 +222,8 @@ pub async fn quiz_normal(
     #[description_localized("ja", "1 ~ 19344")]
     index: Option<u16>,
 ) -> anyhow::Result<()> {
+    let _typing = ctx.defer_or_broadcast().await?;
+
     let bot_state = BotState::from_ctx(ctx).await?;
 
     let index = index.map(|i| i as i64).unwrap_or_else(|| {

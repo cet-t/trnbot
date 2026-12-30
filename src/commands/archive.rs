@@ -199,9 +199,7 @@ pub async fn archive(
 pub async fn cleanup(ctx: Context<'_>) -> anyhow::Result<()> {
     let dir = PathBuf::from(fileserver::LOG_DIR);
     if dir.exists() {
-        let paths = fs::read_dir(dir)?
-            .filter_map(Result::ok)
-            .map(|e| e.path());
+        let paths = fs::read_dir(dir)?.filter_map(Result::ok).map(|e| e.path());
 
         for path in paths {
             if path.is_dir() {

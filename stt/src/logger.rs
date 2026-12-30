@@ -75,15 +75,16 @@ mod tests {
 
     #[test]
     fn writes_error_lines_lazily_to_log_file() {
-        let dir = std::env::temp_dir().join(format!(
-            "trnbot_stt_logger_test_{}",
-            std::process::id()
-        ));
+        let dir =
+            std::env::temp_dir().join(format!("trnbot_stt_logger_test_{}", std::process::id()));
         let _ = fs::remove_dir_all(&dir);
         let path = dir.join("20261227162500_12345.log");
 
         let logger = SessionLogger::with_path(path.clone());
-        assert!(!path.exists(), "log file should not be created before errors");
+        assert!(
+            !path.exists(),
+            "log file should not be created before errors"
+        );
 
         logger.error("gemini", "websocket handshake failed");
         assert!(path.exists(), "log file should be created on first error");

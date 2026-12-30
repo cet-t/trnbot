@@ -2,7 +2,7 @@
 enabled = true
 model = "models/gemini-transcribe-live-1"
 language_codes = ["ja-JP"]
-custom_vocabulary = ["serenity", "songbird", "poise"]
+custom_vocabulary_path = "vocabulary.txt"
 mode = "VERBATIM"
 
 [transcription.audio]

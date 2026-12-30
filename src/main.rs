@@ -1,5 +1,7 @@
 use std::{collections::HashSet, env, sync::Arc};
 
+use anyhow::Context;
+use poise::PrefixFrameworkOptions;
 use seren::{CommandRegistration, FrameworkConfig, SetupOptions, StartOptions};
 use serenity::{
     model::{id::UserId, user::OnlineStatus},
@@ -32,18 +34,16 @@ fn load_owners() -> anyhow::Result<HashSet<UserId>> {
 pub const RELEASE: bool = !cfg!(debug_assertions);
 
 #[tokio::main]
-async fn main() -> anyhow::Result<()> {
+async fn main() -> anyhow::Result<!> {
     stt::init_crypto_provider();
     dotenvy::dotenv()?;
     fileserver::validate_link_config()?;
 
     let stt_config = Arc::new(stt::AppConfig::load()?);
-    let Some(gemini_api_key) = env::var("GEMINI_API_KEY")
+    let gemini_api_key = env::var("GEMINI_API_KEY")
         .ok()
         .filter(|v| !v.trim().is_empty())
-    else {
-        return Ok(());
-    };
+        .context("required GEMINI_API_KEY")?;
 
     let state = Arc::new(BotState::load()?);
 
@@ -55,10 +55,13 @@ async fn main() -> anyhow::Result<()> {
             | GatewayIntents::MESSAGE_CONTENT,
         framework: FrameworkConfig {
             options: poise::FrameworkOptions {
-                commands: commands::commands(),
-                event_handler: |fw, evt| {
-                    Box::pin(async move { event_handler(fw.serenity_context, evt).await })
+                prefix_options: PrefixFrameworkOptions {
+                    prefix: None,
+                    mention_as_prefix: true,
+                    ..Default::default()
                 },
+                commands: commands::commands(),
+                event_handler: |fw, evt| Box::pin(async move { event_handler(fw, evt).await }),
                 owners: load_owners()?,
                 ..Default::default()
             },
@@ -109,7 +112,7 @@ async fn main() -> anyhow::Result<()> {
 
     start_result?;
 
-    Ok(())
+    anyhow::bail!("stop trnbot")
 }
 
 async fn wait_for_shutdown_signal() {
